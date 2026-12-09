@@ -461,8 +461,9 @@ STOP_NOW=0
 # SEAR_MAX_SEQS sequences (default 25,000, i.e. <= 50,000 results) is searched in pieces of that size and the outputs are
 # joined; smaller banks are searched whole as before (same output). The parts, and so the query's cut, are unchanged.
 SEAR_MAX_SEQS=${SEAR_MAX_SEQS:-25000}
-ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows on stdout
-  local q=$1 b=$2 n d f
+[[ "$SEAR_MAX_SEQS" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_MAX_SEQS must be a positive integer (got '$SEAR_MAX_SEQS')" >&2; exit 1; }
+ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows on stdout; non-zero if ssearch36 failed on any piece
+  local q=$1 b=$2 n d f rc=0
   n=$(awk '/^>/{n++} END{print n+0}' "$b")
   if (( n <= SEAR_MAX_SEQS )); then
     ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$b" 3
@@ -471,9 +472,10 @@ ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows on stdout
   d=$(mktemp -d "./_sear_pieces.XXXXXX") || { echo "sear: mktemp failed" >&2; return 1; }
   awk -v m="$SEAR_MAX_SEQS" -v d="$d" '/^>/{if (n % m == 0) {if (f) close(f); f = sprintf("%s/p%06d.fa", d, n / m)} n++} {print > f}' "$b"
   for f in "$d"/p*.fa; do
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$f" 3
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$f" 3 || rc=$?
   done
   rm -rf "$d"
+  return $rc
 }
 
 for bank in "${WB_BASE}".2k.part_*.bnk; do
