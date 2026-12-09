@@ -762,3 +762,6 @@ skips its git half there, because the image has no git, which is the reason the 
   .bed, .bnk and rawhits files before and after. The 20 parts, the shuffled sample and the cut are unchanged.
 - Every earlier run on a genome whose parts exceed 25,000 windows (about > 1 Gb) is affected; high-copy families lost
   the most. Tests: therioserver /home/toki/tmp/p19_cap.sh, p20_cap.sh, p24_seartest.sh, p25.sh.
+- GLM audit 2026-12-09 (C:\work\glm-harness\audit_eri_20261209\VERIFIED.md): ssearch_bank returned 0 when ssearch36 failed in a
+  piece, hiding the failure under pipefail; fixed in f552308 (the failure is returned; SEAR_MAX_SEQS must be a positive
+  integer). Whole vs pieces on one 1,463-window part: 3,699 rows above the cut, identical.
