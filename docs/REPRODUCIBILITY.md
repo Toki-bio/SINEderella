@@ -746,3 +746,19 @@ skips its git half there, because the image has no git, which is the reason the 
   comparison of 12a (977 files of a `mini` run) found nothing else either.
 - The scripts a full run does not reach still use `-z 11` (section 3), and SubFam's `input.msf` still differs between
   runs (section 10, point 4).
+
+## ssearch36 result store: large parts lost a random share of hits (2026-12-09)
+
+- ssearch36 keeps at most 60,000 (library sequence, strand) results (`MAX_BEST`, defs.h). When the store is full it drops
+  the weakest quarter, and with `-T` threads which results are dropped depends on arrival order. sear splits the genome
+  windows into 20 parts, so on a 2.7 Gb genome a part has ~68,000 windows (136,000 results) and the store overflowed in
+  every search. It went unseen because the per-query cut and small test genomes are not affected.
+- Found on *Erinaceus europaeus* (Tal eri, bank11 rerun): e2-1 raw hits 1,252,685 in one run, 1,190,977 in the next with the
+  same cut. One part (68,045 windows), same command: e2-1 hits in 45,078 windows, then 36,741. `-b` does not help
+  (it limits hit lines, cutting secondary HSPs; still random).
+- Fix (sear 7f18c5e): a bank with more than `SEAR_MAX_SEQS` sequences (default 25,000) is searched in pieces of that size,
+  the outputs joined (also the minus banks of later rounds). Same part: e2-1 hits in 54,874 windows in two runs, identical
+  output. Banks up to 25,000 sequences are searched whole as before: sear on one 58.5 Mb chromosome gives byte-identical
+  .bed, .bnk and rawhits files before and after. The 20 parts, the shuffled sample and the cut are unchanged.
+- Every earlier run on a genome whose parts exceed 25,000 windows (about > 1 Gb) is affected; high-copy families lost
+  the most. Tests: therioserver /home/toki/tmp/p19_cap.sh, p20_cap.sh, p24_seartest.sh, p25.sh.
