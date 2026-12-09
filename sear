@@ -473,7 +473,11 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
     # shuffles seeded by the clock, so the same search reported other hits and other scores every time. -z 3 uses fixed
     # parameters: the bit score is a fixed linear function of the Smith-Waterman score. -E 1e-6 only limits the output;
     # the cut is the query's own (SHUF_CUT above), or E <= 1e-10 when there is none.
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$query" "$bank" 3 \
+    # -b = number of sequences in this bank (2026-12-09): without -b ssearch36 lists only part of the windows with a hit,
+    # and with threads a different part every time (E. europaeus e2-1, one 68,045-window part: 45,078 windows, then
+    # 36,741 on repeat; with -b all ~45,150), so high-copy families lost a random share of their hits in every run.
+    _nlib=$(grep -cF '>' "$bank" || true)
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -b "${_nlib:-1}" -w 95 -W 70 -m 8C "$query" "$bank" 3 \
     | awk -v cut="${SHUF_CUT:-0}" '/^[^#]/ && (cut > 0 ? $12 + 0 >= cut : $11 + 0 <= 1e-10) {
         printf($2"\t"$9-1"\t"$10"\t"$10-$9+1"\t");
         if ($8-$7>0) print $8-$7+1"\t+\t"$3"\t"$12;
