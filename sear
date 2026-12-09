@@ -454,6 +454,28 @@ HIT_COUNT=0
 STOP_NOW=0
 : > "$(basename "$WORKING_BANK" | cut -c 1-3)-$qname.rawhits.tsv"      # the raw-hit file of this query starts empty (same prefix as the part files)
 
+# ssearch36 keeps at most 60,000 (library sequence, strand) results (MAX_BEST, defs.h); when that store is full it drops
+# the weakest quarter, and with threads which ones depends on the order the results arrive. A 1/20 part of a 2.7 Gb genome
+# has ~68,000 windows (136,000 results), so high-copy SINE families lost a random share of their hits in every run
+# (2026-12-09, E. europaeus e2-1, one part: hits in 45,078 windows, then 36,741 on repeat). So a bank with more than
+# SEAR_MAX_SEQS sequences (default 25,000, i.e. <= 50,000 results) is searched in pieces of that size and the outputs are
+# joined; smaller banks are searched whole as before (same output). The parts, and so the query's cut, are unchanged.
+SEAR_MAX_SEQS=${SEAR_MAX_SEQS:-25000}
+ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows on stdout
+  local q=$1 b=$2 n d f
+  n=$(awk '/^>/{n++} END{print n+0}' "$b")
+  if (( n <= SEAR_MAX_SEQS )); then
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$b" 3
+    return
+  fi
+  d=$(mktemp -d "./_sear_pieces.XXXXXX") || { echo "sear: mktemp failed" >&2; return 1; }
+  awk -v m="$SEAR_MAX_SEQS" -v d="$d" '/^>/{if (n % m == 0) {if (f) close(f); f = sprintf("%s/p%06d.fa", d, n / m)} n++} {print > f}' "$b"
+  for f in "$d"/p*.fa; do
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$f" 3
+  done
+  rm -rf "$d"
+}
+
 for bank in "${WB_BASE}".2k.part_*.bnk; do
   [[ "$bank" == minus_* ]] && continue
   [[ "$bank" == *.fai ]] && continue
@@ -473,11 +495,7 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
     # shuffles seeded by the clock, so the same search reported other hits and other scores every time. -z 3 uses fixed
     # parameters: the bit score is a fixed linear function of the Smith-Waterman score. -E 1e-6 only limits the output;
     # the cut is the query's own (SHUF_CUT above), or E <= 1e-10 when there is none.
-    # -b = number of sequences in this bank (2026-12-09): without -b ssearch36 lists only part of the windows with a hit,
-    # and with threads a different part every time (E. europaeus e2-1, one 68,045-window part: 45,078 windows, then
-    # 36,741 on repeat; with -b all ~45,150), so high-copy families lost a random share of their hits in every run.
-    _nlib=$(grep -cF '>' "$bank" || true)
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -b "${_nlib:-1}" -w 95 -W 70 -m 8C "$query" "$bank" 3 \
+    ssearch_bank "$query" "$bank" \
     | awk -v cut="${SHUF_CUT:-0}" '/^[^#]/ && (cut > 0 ? $12 + 0 >= cut : $11 + 0 <= 1e-10) {
         printf($2"\t"$9-1"\t"$10"\t"$10-$9+1"\t");
         if ($8-$7>0) print $8-$7+1"\t+\t"$3"\t"$12;
