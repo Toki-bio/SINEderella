@@ -456,7 +456,30 @@ therioserver `/home/toki/tmp/sear_idgaps/igtest.log`; scratch copy `sear_ig` wit
   points on average when gaps are counted.
 - So the gap rule decides about a fifth of all loci and half to three quarters of the e1 loci (old copies with indels).
   Which rule is right needs a false-locus control (e.g. a reversed, not complemented, chromosome) and a look at lost
-  copies; not done. Result changes: owner's decision.
+  copies. Result changes: owner's decision.
+- **Reversed-chromosome control** (owner 2026-12-13: "yes, run the reversed-chromosome control"; therioserver
+  `/home/toki/tmp/sear_revctl/rev.log`): NC_080169.1 reversed but not complemented (same length, 0.86 % N; composition and
+  simple repeats kept, SINE homology destroyed on both strands), same sear_ig and settings. Cuts on the reversed
+  chromosome are within -1.5 to +2.1 bits of the real ones (e1-1 and e1-2 identical).
+
+  | query | real loci: gaps not counted / counted / lost | reversed loci: gaps not counted / counted |
+  |---|---|---|
+  | e1-1 | 14,095 / 5,716 / 8,379 | 24 / 0 |
+  | e1-2 | 19,572 / 5,020 / 14,552 | 31 / 0 |
+  | e1-3 | 14,465 / 6,851 / 7,614 | 32 / 0 |
+  | e2-1 | 56,592 / 52,254 / 4,338 | 73 / 1 |
+  | e2-3longA | 34,488 / 28,695 / 5,793 | 3 / 0 |
+  | e2-3longB | 11,552 / 8,995 / 2,557 | 0 / 0 |
+  | e2-4 | 53,866 / 49,321 / 4,545 | 68 / 3 |
+  | e2-4long | 17,999 / 14,052 / 3,947 | 0 / 0 |
+
+  - Merged over queries: 224 reversed loci with the current rule (0.3 % of the 76,079 real loci), 4 when gaps are counted.
+    The reversed loci sit at 65-75 % identity (215 of 231 per-query loci below 75 %) and near the cut.
+  - So the current rule (gaps not counted) admits about 0.3 % chance loci, and the 17,056 loci that counting gaps would
+    remove are almost all (about 99 %) more than chance matches. [Recommendation, owner's decision] keep the current
+    rule, and make sear independent of the ssearch36 build's identity convention.
+  - Limit: this control measures chance alignments only; it cannot tell a real copy of this family from a copy of a
+    related family.
 - Practical consequence: an ssearch36 build that counts gaps (as source 36.3.8j1 does by default, below) would silently
   remove these loci from every sear run.
 
