@@ -424,6 +424,29 @@ fi
 SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_STEP}; SEAR_CUT_SAMPLE=${SEAR_CUT_SAMPLE:-part1}
 [[ "$SEAR_CUT_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_CUT_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_CUT_WIN and SEAR_CUT_STEP must be positive integers" >&2; exit 1; }
 [[ "$SEAR_CUT_SAMPLE" == part1 || "$SEAR_CUT_SAMPLE" == spread ]] || { echo "sear: SEAR_CUT_SAMPLE must be part1 or spread (got '$SEAR_CUT_SAMPLE')" >&2; exit 1; }
+# Score of the cut (2026-12-13, docs/WINDOW_SIZE.md, owner: raw cut "Yes"). bits (default, as before): the cut and the
+# filter use ssearch36's bit score. raw: both use the Smith-Waterman score. With -z 3 the bit score of the same alignment
+# changes by 0.1 bit with the length of the window (145 = 69.8 bits in a 3,000-bp window, 69.7 in 1,000 bp), so a hit
+# exactly at a bit cut flips with the window length (and in the shorter last window of a contig); the raw score does not.
+# ssearch36 36.3.8g prints no raw score, so it is recomputed from the BTOP column (-m 8CB) with the scores this script
+# gives ssearch36: -n DNA +5/-4, gap open -12 (the default) and extension -3 (-g -3); tests/test_sear_raw_score.sh checks
+# it against ssearch36's own score. The cut is the same Gumbel fit (tools/shuffle_cut.py), done on raw scores.
+SEAR_CUT_SCORE=${SEAR_CUT_SCORE:-bits}
+[[ "$SEAR_CUT_SCORE" == bits || "$SEAR_CUT_SCORE" == raw ]] || { echo "sear: SEAR_CUT_SCORE must be bits or raw (got '$SEAR_CUT_SCORE')" >&2; exit 1; }
+SEAR_RAWFN='function raw(b,   i,n,c,d,s,L,t,pt) { s = 0; n = 0; L = 0; pt = ""
+  for (i = 1; i <= length(b); ) {
+    c = substr(b, i, 1)
+    if (c ~ /[0-9]/) { if (L > 0) { s -= 12 + 3 * L; L = 0 }; pt = ""; n = n * 10 + c; i++; continue }   # run of matches
+    if (n > 0) { s += 5 * n; n = 0 }
+    d = substr(b, i + 1, 1); i += 2
+    t = (c == "-" ? "q" : (d == "-" ? "s" : "m"))                    # gap in the query, gap in the subject, mismatch
+    if (t == "m") { if (L > 0) { s -= 12 + 3 * L; L = 0 }; s -= 4; pt = ""; continue }
+    if (t == pt) L++; else { if (L > 0) s -= 12 + 3 * L; L = 1 }
+    pt = t }
+  if (n > 0) s += 5 * n
+  if (L > 0) s -= 12 + 3 * L
+  return s }'
+if [[ "$SEAR_CUT_SCORE" == raw ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
 WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/${SHUFFLE_N:-2000}"
 # Parts in RAM (2026-12-13, docs/WINDOW_SIZE.md): with SEAR_PARTS_DIR set (e.g. /dev/shm) the parts are written to a private
 # folder there (sear_parts.XXXXXX) and linked into this directory under the usual names, so every later step reads them as
@@ -507,12 +530,21 @@ if [[ ! -s "$SHUF" || ! -s "${SHUF%.fa}.n" ]]; then
   fi
 fi
 read -r SHUF_NS SHUF_NPART < "${SHUF%.fa}.n"
-ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8 "$query" "$SHUF" 3 \
-  > "_shuffled_$qname.m8" 2> /dev/null || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
+if [[ "$SEAR_CUT_SCORE" == raw ]]; then
+  # the same search with BTOP; column 12 (the score shuffle_cut.py fits) becomes the raw Smith-Waterman score
+  ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8CB "$query" "$SHUF" 3 2> /dev/null \
+    | awk -F'\t' "$SEAR_RAWFN"' !/^#/ && NF >= 13 { printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, raw($13) }' \
+    > "_shuffled_$qname.m8" || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
+  SHUF_UNIT="raw SW score"
+else
+  ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8 "$query" "$SHUF" 3 \
+    > "_shuffled_$qname.m8" 2> /dev/null || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
+  SHUF_UNIT="bits"
+fi
 SHUF_CUT="$(python3 "$SHUF_TOOL" cut "_shuffled_$qname.m8" "$SHUF_NS" "$SHUF_NPART" | awk -F'\t' 'NR==1{print $2}')"
 rm -f "_shuffled_$qname.m8"
 # fewer than 30 shuffled windows with a score (a tiny bank): no cut of its own, the fixed one (E <= 1e-10) instead
-echo "cut for $query: ${SHUF_CUT:-none (fixed cut E <= 1e-10)} bits ($SHUF_NS shuffled windows, $SHUF_NPART windows per part)"
+echo "cut for $query: ${SHUF_CUT:-none (fixed cut E <= 1e-10)} $SHUF_UNIT ($SHUF_NS shuffled windows, $SHUF_NPART windows per part)"
 
 : > "$WORKING_BANK".all_hits.txt
 
@@ -528,17 +560,17 @@ STOP_NOW=0
 # joined; smaller banks are searched whole as before (same output). The parts, and so the query's cut, are unchanged.
 SEAR_MAX_SEQS=${SEAR_MAX_SEQS:-25000}
 [[ "$SEAR_MAX_SEQS" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_MAX_SEQS must be a positive integer (got '$SEAR_MAX_SEQS')" >&2; exit 1; }
-ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows on stdout; non-zero if ssearch36 failed on any piece
+ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows (8CB with SEAR_CUT_SCORE=raw) on stdout; non-zero if ssearch36 failed on any piece
   local q=$1 b=$2 n d f rc=0
   n=$(awk '/^>/{n++} END{print n+0}' "$b")
   if (( n <= SEAR_MAX_SEQS )); then
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$b" 3
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m "$SEAR_M8" "$q" "$b" 3
     return
   fi
   d=$(mktemp -d "./_sear_pieces.XXXXXX") || { echo "sear: mktemp failed" >&2; return 1; }
   awk -v m="$SEAR_MAX_SEQS" -v d="$d" '/^>/{if (n % m == 0) {if (f) close(f); f = sprintf("%s/p%06d.fa", d, n / m)} n++} {print > f}' "$b"
   for f in "$d"/p*.fa; do
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$f" 3 || rc=$?
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m "$SEAR_M8" "$q" "$f" 3 || rc=$?
   done
   rm -rf "$d"
   return $rc
@@ -561,10 +593,11 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
 
     # -z 3 (2026-11-21, docs/REPRODUCIBILITY.md; was -z 11 -E 2): with -z 11 the E-values and bit scores came from
     # shuffles seeded by the clock, so the same search reported other hits and other scores every time. -z 3 uses fixed
-    # parameters: the bit score is a fixed linear function of the Smith-Waterman score. -E 1e-6 only limits the output;
+    # parameters: the bit score is a linear function of the Smith-Waterman score, which moves by about 0.1 bit with the
+    # window length (2026-12-13; SEAR_CUT_SCORE=raw filters on the SW score itself). -E 1e-6 only limits the output;
     # the cut is the query's own (SHUF_CUT above), or E <= 1e-10 when there is none.
     ssearch_bank "$query" "$bank" \
-    | awk -v cut="${SHUF_CUT:-0}" '/^[^#]/ && (cut > 0 ? $12 + 0 >= cut : $11 + 0 <= 1e-10) {
+    | awk -v cut="${SHUF_CUT:-0}" -v sc="$SEAR_CUT_SCORE" "$SEAR_RAWFN"' /^[^#]/ && (cut > 0 ? (sc == "raw" ? raw($13) >= cut + 0 : $12 + 0 >= cut) : $11 + 0 <= 1e-10) {
         printf($2"\t"$9-1"\t"$10"\t"$10-$9+1"\t");
         if ($8-$7>0) print $8-$7+1"\t+\t"$3"\t"$12;
         else print -($8-$7+1)"\t-\t"$3"\t"$12
