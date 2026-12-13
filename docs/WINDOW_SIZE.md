@@ -667,3 +667,15 @@ whole non-negative number it falls back to summing the BTOP digits; each (matche
 | tests identity (now calls both forms), raw_n, raw_score | PASS with gawk and mawk |
 | chromosome, current vs new sear, two runs each, alternating | 0 of 24 files differ (new1, new2 and cur2 against cur1) |
 | chromosome time, load 59-61 | current 399 and 400 s; new 367 and 368 s |
+
+**Second session's claims, rerun here** (owner 2026-12-13; private repo Toki-bio/sear-speed-handoff, `main_session/CHECKS.md`;
+therioserver `/home/toki/tmp/handoff_check/`). A second, independent Claude reported, and this session reran on
+therioserver at 16 threads, with agreement on all six:
+- `run_reference.sh` (sear of `main`) reproduces the 76,079 reference loci exactly; 271 s.
+- a whole-chromosome Smith-Waterman score scan in C, then ssearch36 on short regions only ("fastsear", first settings):
+  76,072 of 76,079 reference loci, 76,101 loci in all, 207 s against 273 s for sear on the same machine (one run each).
+- **sear's `-E 1e-6` leaves out secondary alignments (ssearch36 repeat alignments) that pass the cut:** first 3 Mb,
+  part 14, query e1-2: an alignment of 65.22 %, 45.9 bits, E 6.1e-7 is absent with `-E 1e-6` and present with
+  `-E "1e-6 1e-6"` (337 vs 414 rows on that part). The `-E` cap test above looked at first alignments only. How many
+  loci this loses on the whole chromosome is not measured.
+- bits of one alignment: 48.6 against a 2,210-bp sequence, 48.7 against the same padded to 3,000 bp or a 400-bp piece.
