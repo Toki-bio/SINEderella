@@ -556,7 +556,8 @@ rm -f "_shuffled_$qname.m8"
 # move by about 0.1 bit (2026-12-13), far less than the band.
 RAW_LO=-1e9; RAW_HI=1e9
 if [[ "$SEAR_CUT_SCORE" == raw && -n "$SHUF_CUT" && -s "_rawfit_$qname.txt" ]]; then
-  read -r RAW_LO RAW_HI < <(awk -v c="$SHUF_CUT" -v w="$SEAR_RAW_BAND" '{b = $1 * c + $2; printf "%.2f %.2f\n", b - w, b + w}' "_rawfit_$qname.txt")
+  # a slope far from the expected 0.459 bit per raw unit (a degenerate fit on few shuffled hits) switches the band off
+  read -r RAW_LO RAW_HI < <(awk -v c="$SHUF_CUT" -v w="$SEAR_RAW_BAND" '$1 > 0.3 && $1 < 0.6 {b = $1 * c + $2; printf "%.2f %.2f\n", b - w, b + w; next} {print "-1e9 1e9"}' "_rawfit_$qname.txt")
   echo "raw scoring band for $query: bits $RAW_LO to $RAW_HI"
 fi
 rm -f "_rawfit_$qname.txt"
