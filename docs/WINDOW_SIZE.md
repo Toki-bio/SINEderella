@@ -10,8 +10,10 @@ understood. run branch".
   output is unchanged. The one difference is that splits made by an older sear in the same directory are cut once again,
   because the stamp now also records the window layout.
 - **Layout checks:** `SEAR_STEP` must be smaller than `SEAR_WIN`. If a query is longer than the overlap
-  (`SEAR_WIN - SEAR_STEP`), sear prints a warning. The length rule is applied per window, so such a copy can lie whole in
-  no window. That is why the 2026-10-14 audit chose 3 kb with a 1-kb overlap.
+  (`SEAR_WIN - SEAR_STEP`), sear prints a warning. The length rule is applied per window: a copy of genomic span s lies
+  with >= 0.8 L in one window if the overlap is >= 1.6 L - s, i.e. 0.6 L for a full-length copy and 0.8 L for the shortest
+  accepted one (geometry pointed out by ChatGPT, 2026-12-13; the warning at L is conservative). The 2026-10-14 audit chose
+  3 kb with a 1-kb overlap.
 
 ## Why test shorter windows (one hedgehog chromosome, NC_080169.1)
 
