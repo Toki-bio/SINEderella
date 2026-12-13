@@ -443,13 +443,16 @@ SEAR_RAWFN='function raw(b,   num,tok,n,k,i,j,np,p,c,pt,L,s) {   # SW score of o
     for (j = 0; j < np; j++) {
       p = substr(tok[i], 2 * j + 1, 2)
       c = (substr(p, 1, 1) == "-" ? "q" : (substr(p, 2, 1) == "-" ? "s" : "m"))   # gap in the query, in the subject, mismatch
-      if (c == "m") { if (L) { s -= 12 + 3 * L; L = 0 }; s -= 4; pt = ""; continue }
+      if (c == "m") { if (L) { s -= 12 + 3 * L; L = 0 }; s -= (p ~ /[Nn]/ ? 1 : 4); pt = ""; continue }   # ssearch36 scores N against anything -1 (2026-12-13)
       if (c == pt) L++; else { if (L) s -= 12 + 3 * L; L = 1; pt = c }
     }
     if (L) s -= 12 + 3 * L                                         # a run of matches always ends a gap
   }
   return s }'
 if [[ "$SEAR_CUT_SCORE" == raw ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
+if [[ "$SEAR_CUT_SCORE" == raw ]] && awk '!/^>/ && toupper($0) ~ /N/ {f = 1} END {exit !f}' "$query"; then
+  echo "sear: WARNING: query $query contains N; BTOP shows N:N columns as identities, so raw scores count them +5 where ssearch36 counts -1" >&2
+fi
 SEAR_RAW_BAND=${SEAR_RAW_BAND:-3}
 [[ "$SEAR_RAW_BAND" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "sear: SEAR_RAW_BAND must be a number of bits >= 0 (got '$SEAR_RAW_BAND')" >&2; exit 1; }
 WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/${SHUFFLE_N:-2000}"
