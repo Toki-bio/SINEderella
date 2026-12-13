@@ -436,6 +436,20 @@ the old cut: `SEAR_CUT_SAMPLE=part1 SHUFFLE_N=2000 SEAR_CUT_FIT=quantile`).
 The calibration search has no `-E` (`-b "=N" -d 0`). Not yet measured on a whole genome (larger parts move both the cut
 and the cap).
 
+**Thread count does not change the output** (owner 2026-12-13: "test thread count determinism"; therioserver
+`/home/toki/tmp/sear_threads/thr.sh`, log `thr.log`; sear at db6f0f2, chromosome NC_080169.1, 8 queries). Each run was
+compared file by file (24 files: BED, copies, cut) with a 16-thread run:
+
+| threads | wall time | load | files differing from 16 threads |
+|---|---|---|---|
+| 4 | 1,033 s | 75 | 0 of 24 |
+| 8 | 624 s | 67 | 0 of 24 |
+| 16 (repeat) | 373 s (first run 400 s) | 59 (77) | 0 of 24 |
+| 32 | 303 s | 82 | 0 of 24 |
+| 1 (one query, q_e2-3longB) | 729 s | 64 | 0 of 3; cut 60.9 bits in both |
+
+Cut lines were the same in every run. Times are one run each with other users' jobs at load 59-82 of 128 cores.
+
 **Identity counting gap columns** (owner 2026-12-13: "count gaps in the identity filter, test how loci change";
 therioserver `/home/toki/tmp/sear_idgaps/igtest.log`; scratch copy `sear_ig` with SEAR_ID_GAPS=1: identity = 100 M /
 (M + X + G) from BTOP, in the 65 % filter and the output column; old cut settings so that the control equals main).
