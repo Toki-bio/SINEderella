@@ -635,3 +635,21 @@ named above no longer exist; the numbers in this document are the record, and ea
 spread windows stays the default (db6f0f2) despite its weaker robustness to contamination (+7.3 vs +4.8 bits with 1 %
 planted copies); sear's own identity stays the default (24c3647). Open question from the owner: whether to have an agent
 find how to avoid the slowdown, possibly by patching ssearch36.
+
+**Where the identity time goes** (owner 2026-12-13: "yes, run the timing check"; therioserver
+`/home/toki/tmp/sear_idtime/itm.sh`, log `itm.log`). Part 1 of NC_080169.1 (3,184 windows), 8 queries, 16 threads,
+load 48-58 of 128, 3 rounds each:
+
+| step | without own identity | with own identity |
+|---|---|---|
+| ssearch36, `-m 8C` vs `-m 8CB` (all 8 queries) | 10.57-10.82 s | 10.67-10.90 s |
+| output size | 4.8 MB | 10.8 MB (51,970 rows both) |
+| awk, gawk 5.4.1 (the sinederella env's `awk`) | 0.05 s | 2.78-2.79 s |
+| awk, mawk 1.3.4 | 0.04 s | 0.60-0.64 s |
+
+- ssearch36 costs nothing extra for the BTOP string (about 1 %, within the spread).
+- The cost is sear's `ident()` in gawk: about 54 microseconds per row, 4.6 times slower than mawk. The awk reads
+  ssearch36's output after each part's search ends, so 20 parts x about 2.8 s is about 56 s, which matches the +51 s
+  measured on the whole chromosome.
+- Rows here are all hits with E <= 1e-6; sear computes identity only for hits above the cut, so this is an upper bound.
+- Identity was the same on every row for gawk and mawk.
