@@ -149,6 +149,7 @@ done
 
 # KEY CHANGE: delete genome split parts ONCE, after last query
 echo "[$(date)] Cleaning genome split parts (end of Step1 searches)..."
+for _r in *.2k.ramdir; do [[ -f "$_r" ]] || continue; _d=$(cat "$_r"); [[ "$_d" == */sear_parts.* && -d "$_d" ]] && rm -rf -- "$_d"; rm -f -- "$_r"; done   # sear parts in RAM (SEAR_PARTS_DIR)
 rm -f *.2k.bnk *.2k.bnk.fai *.2k.part_* *.2k.part_*.bnk.fai *_s.fai genome.search* 2>/dev/null || true
 
 cd ..

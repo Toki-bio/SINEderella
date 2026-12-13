@@ -425,20 +425,55 @@ SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_ST
 [[ "$SEAR_CUT_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_CUT_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_CUT_WIN and SEAR_CUT_STEP must be positive integers" >&2; exit 1; }
 [[ "$SEAR_CUT_SAMPLE" == part1 || "$SEAR_CUT_SAMPLE" == spread ]] || { echo "sear: SEAR_CUT_SAMPLE must be part1 or spread (got '$SEAR_CUT_SAMPLE')" >&2; exit 1; }
 WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/${SHUFFLE_N:-2000}"
-if compgen -G "${WB_BASE}.2k.part_*.bnk" >/dev/null 2>&1 && [[ -f "${WB_BASE}.2k.stamp" && "$(cat "${WB_BASE}.2k.stamp")" == "$WB_STAMP" ]]; then
+# Parts in RAM (2026-12-13, docs/WINDOW_SIZE.md): with SEAR_PARTS_DIR set (e.g. /dev/shm) the parts are written to a private
+# folder there (sear_parts.XXXXXX) and linked into this directory under the usual names, so every later step reads them as
+# before. The folder is named in <bank>.2k.ramdir; wherever parts are removed, that folder goes too (sear_rm_ramdir; the
+# callers step1_search_extract.sh, SINEderella and benchmark_sear.sh do the same). Unset (default): parts on disk, as before.
+SEAR_PARTS_DIR=${SEAR_PARTS_DIR:-}
+sear_rm_ramdir() {   # remove the RAM folder(s) named in *.2k.ramdir files of this directory, and those files
+  local r d
+  for r in *.2k.ramdir; do
+    [[ -f "$r" ]] || continue
+    d=$(cat "$r")
+    [[ "$d" == */sear_parts.* && -d "$d" ]] && rm -rf -- "$d"
+    rm -f -- "$r"
+  done
+}
+_first_part="$(compgen -G "${WB_BASE}.2k.part_*.bnk" 2>/dev/null | awk 'NR==1' || true)"
+# -e follows a link: a part whose RAM folder is gone (reboot, cleanup) is rebuilt, never searched as an empty bank
+if [[ -n "$_first_part" && -e "$_first_part" ]] && [[ -f "${WB_BASE}.2k.stamp" && "$(cat "${WB_BASE}.2k.stamp")" == "$WB_STAMP" ]]; then
   echo "skipping 2k split (reusing the splits of this bank)"
 else
+  sear_rm_ramdir
   rm -f "${WB_BASE}".2k.part_* "${WB_BASE}.2k.stamp"
   # windows of 3,000 bp every 2,000 bp: neighbouring windows share 1,000 bp, so a copy up to 1 kb lies whole in one window (the
   # length filter is applied per window: with 2,500 bp windows copies over 500 bp across a border were lost or cut, audit 2026-10-14)
   # streamed into the 20 parts (2026-10-24): the whole window bank (1.5 x the genome, 3.1 GB for rsi) was written first and
   # stayed on disk for the whole of step 1, read by nothing; the parts are byte-identical (rsi, all 20 compared)
-  rm -rf "${WB_BASE}.2k.split.tmp"; mkdir "${WB_BASE}.2k.split.tmp"
-  seqkit sliding -g -s "$SEAR_STEP" -W "$SEAR_WIN" "$WORKING_BANK" | seqkit split2 -p 20 -O "${WB_BASE}.2k.split.tmp"
-  for _p in "${WB_BASE}".2k.split.tmp/stdin.part_*; do
-    _n=${_p##*/stdin.part_}; mv "$_p" "${WB_BASE}.2k.part_${_n%.*}.bnk"
+  if [[ -n "$SEAR_PARTS_DIR" ]]; then
+    [[ -d "$SEAR_PARTS_DIR" && -w "$SEAR_PARTS_DIR" ]] || { echo "sear: SEAR_PARTS_DIR '$SEAR_PARTS_DIR' is not a writable directory" >&2; exit 1; }
+    # the parts hold the bank about SEAR_WIN / SEAR_STEP times over; refuse when the folder has less room plus 10 %
+    _need_kb=$(awk -v w="$SEAR_WIN" -v s="$SEAR_STEP" '{n += $2} END{printf "%d", n * w / s * 1.1 / 1024 + 1}' "$WORKING_BANK".fai)
+    _free_kb=$(df -Pk "$SEAR_PARTS_DIR" | awk 'NR==2{print $4}')
+    (( _free_kb > _need_kb )) || { echo "sear: SEAR_PARTS_DIR '$SEAR_PARTS_DIR' has ${_free_kb} kB free, the parts need about ${_need_kb} kB" >&2; exit 1; }
+    _pdir=$(mktemp -d "$SEAR_PARTS_DIR/sear_parts.XXXXXX") || { echo "sear: mktemp in SEAR_PARTS_DIR failed" >&2; exit 1; }
+    echo "$_pdir" > "${WB_BASE}.2k.ramdir"
+    _split="$_pdir/split.tmp"
+  else
+    _pdir=""
+    _split="${WB_BASE}.2k.split.tmp"
+  fi
+  rm -rf "$_split"; mkdir "$_split"
+  seqkit sliding -g -s "$SEAR_STEP" -W "$SEAR_WIN" "$WORKING_BANK" | seqkit split2 -p 20 -O "$_split"
+  for _p in "$_split"/stdin.part_*; do
+    _n=${_p##*/stdin.part_}
+    if [[ -n "$_pdir" ]]; then
+      mv "$_p" "$_pdir/${WB_BASE}.2k.part_${_n%.*}.bnk"; ln -s "$_pdir/${WB_BASE}.2k.part_${_n%.*}.bnk" "${WB_BASE}.2k.part_${_n%.*}.bnk"
+    else
+      mv "$_p" "${WB_BASE}.2k.part_${_n%.*}.bnk"
+    fi
   done
-  rmdir "${WB_BASE}.2k.split.tmp"
+  rmdir "$_split"
   compgen -G "${WB_BASE}.2k.part_*.bnk" > /dev/null || { echo "sear: no window parts were written for $WORKING_BANK" >&2; exit 1; }
   echo "$WB_STAMP" > "${WB_BASE}.2k.stamp"
 fi
@@ -806,6 +841,7 @@ rm -f *2k.bnk.fai *_s.fai 2>/dev/null || true
 # Split files: keep or remove depending on KeepSplits
 if [[ $MINIMAP_MODE -eq 0 ]]; then
   if [[ $KeepSplits -eq 0 ]]; then
+    sear_rm_ramdir
     rm -f *.2k.bnk *.2k.bnk.fai *.2k.part_* *.2k.part_*.bnk.fai *_s.fai 2>/dev/null || true
     echo "Temporary split files removed"
   else
