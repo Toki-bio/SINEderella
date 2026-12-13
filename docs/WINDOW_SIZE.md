@@ -424,8 +424,11 @@ the old cut: `SEAR_CUT_SAMPLE=part1 SHUFFLE_N=2000 SEAR_CUT_FIT=quantile`).
   loci overlap an N run; 2-19 loci per query lie within 50 bp of one.
 - **Shuffle:** 38 of the first 2,000 windows of part 1 contain N (69,818 N); `shuffle()` scatters them through the
   window. Control: the current library reproduces sear's logged cuts for 8 of 8 queries. One-seed cuts with N-free
-  windows or with Ns kept in place moved by -3.5 to +3.1 bits, as much as the seed noise; the 5-seed comparison is in
-  `ntest2.log`.
+  windows or with Ns kept in place moved by -3.5 to +3.1 bits, as much as the seed noise. With 5 seeds per library
+  (`ntest2.log`, `cuts.tsv` in `/home/toki/tmp/sear_ntest2/`), the mean cut with N-free windows or Ns kept in place differs
+  from the current library by -0.46 to +0.82 bits (least-squares fit) and -1.12 to +1.44 bits (quantile fit), with no
+  common direction across the 8 queries, while each library's 5 seeds span about 1-2.5 bits. So the scattered Ns do not
+  shift the cut measurably on this chromosome (0.86 % N).
 
 **The `-E 1e-6` output cap does not cut into the hits above the cut** (ChatGPT's concern, 2026-12-13; therioserver
 `/home/toki/tmp/sear_ecap/ecap2.sh`): part 1 (3,184 windows) searched with `-E 1` for all 8 queries. E = 1e-6 lies at
