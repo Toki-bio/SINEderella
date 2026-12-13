@@ -418,7 +418,13 @@ SEAR_WIN=${SEAR_WIN:-3000}; SEAR_STEP=${SEAR_STEP:-2000}
 if (( len > SEAR_WIN - SEAR_STEP )); then
   echo "sear: WARNING: query $len bp is longer than the window overlap $((SEAR_WIN - SEAR_STEP)) bp; copies across a window border can be cut or lost" >&2
 fi
-WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP"
+# The per-query cut (below) is fitted on shuffled windows. SEAR_CUT_WIN / SEAR_CUT_STEP (default: the search windows) set
+# their geometry, SEAR_CUT_SAMPLE which windows: part1 (default; every 20th window from the start of the bank, as before) or
+# spread (evenly over the whole bank). Defaults = the behaviour before 2026-12-13.
+SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_STEP}; SEAR_CUT_SAMPLE=${SEAR_CUT_SAMPLE:-part1}
+[[ "$SEAR_CUT_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_CUT_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_CUT_WIN and SEAR_CUT_STEP must be positive integers" >&2; exit 1; }
+[[ "$SEAR_CUT_SAMPLE" == part1 || "$SEAR_CUT_SAMPLE" == spread ]] || { echo "sear: SEAR_CUT_SAMPLE must be part1 or spread (got '$SEAR_CUT_SAMPLE')" >&2; exit 1; }
+WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/${SHUFFLE_N:-2000}"
 if compgen -G "${WB_BASE}.2k.part_*.bnk" >/dev/null 2>&1 && [[ -f "${WB_BASE}.2k.stamp" && "$(cat "${WB_BASE}.2k.stamp")" == "$WB_STAMP" ]]; then
   echo "skipping 2k split (reusing the splits of this bank)"
 else
@@ -446,9 +452,24 @@ SHUF_TOOL="${SINEDERELLA_TOOLS:-$(dirname "$(readlink -f "$0")")/tools}/shuffle_
 [[ -f "$SHUF_TOOL" ]] || SHUF_TOOL="$(dirname "$(readlink -f "$0")")/tools/shuffle_cut.py"
 [[ -f "$SHUF_TOOL" ]] || { echo "sear: tools/shuffle_cut.py not found" >&2; exit 1; }
 if [[ ! -s "$SHUF" || ! -s "${SHUF%.fa}.n" ]]; then
-  _first="$(printf '%s\n' "${WB_BASE}".2k.part_*.bnk | head -n 1)"
-  _ns="$(python3 "$SHUF_TOOL" shuffle "$_first" "$SHUF" --max "${SHUFFLE_N:-2000}")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
-  echo "$_ns $(awk '/^>/{n++} END{print n+0}' "$_first")" > "${SHUF%.fa}.n"
+  if [[ "$SEAR_CUT_WIN" == "$SEAR_WIN" && "$SEAR_CUT_STEP" == "$SEAR_STEP" && "$SEAR_CUT_SAMPLE" == part1 ]]; then
+    _first="$(printf '%s\n' "${WB_BASE}".2k.part_*.bnk | head -n 1)"
+    _ns="$(python3 "$SHUF_TOOL" shuffle "$_first" "$SHUF" --max "${SHUFFLE_N:-2000}")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
+    echo "$_ns $(awk '/^>/{n++} END{print n+0}' "$_first")" > "${SHUF%.fa}.n"
+  else
+    # cut windows cut apart from the search windows (docs/WINDOW_SIZE.md): SEAR_CUT_WIN / SEAR_CUT_STEP windows of the bank,
+    # numbered in order. part1 = every 20th window from the first, i.e. the windows seqkit split2 -p 20 puts in part 1
+    # (round-robin), as the default path; spread = windows evenly spaced over the whole bank. Windows per part = total / 20.
+    _tot=$(seqkit sliding -g -s "$SEAR_CUT_STEP" -W "$SEAR_CUT_WIN" "$WORKING_BANK" | awk '/^>/{n++} END{print n+0}')
+    _nmax=${SHUFFLE_N:-2000}
+    if [[ "$SEAR_CUT_SAMPLE" == spread ]]; then _stride=$(( _tot / _nmax > 1 ? _tot / _nmax : 1 )); else _stride=20; fi
+    seqkit sliding -g -s "$SEAR_CUT_STEP" -W "$SEAR_CUT_WIN" "$WORKING_BANK" \
+      | awk -v st="$_stride" -v nmax="$_nmax" '/^>/{i++; keep=((i-1)%st==0 && k<nmax); if(keep) k++} keep' > "${SHUF%.fa}.src.fa"
+    _ns="$(python3 "$SHUF_TOOL" shuffle "${SHUF%.fa}.src.fa" "$SHUF" --max "$_nmax")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
+    rm -f "${SHUF%.fa}.src.fa"
+    echo "$_ns $(( (_tot + 19) / 20 ))" > "${SHUF%.fa}.n"
+    echo "cut windows: ${SEAR_CUT_WIN} bp every ${SEAR_CUT_STEP} bp, sample $SEAR_CUT_SAMPLE (every ${_stride}th of $_tot)"
+  fi
 fi
 read -r SHUF_NS SHUF_NPART < "${SHUF%.fa}.n"
 ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8 "$query" "$SHUF" 3 \
