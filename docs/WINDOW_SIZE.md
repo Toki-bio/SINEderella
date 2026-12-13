@@ -251,6 +251,26 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
       2-4 %, so the extra time is single-threaded work, not more ssearch36 work.
     - The likely place is the awk that scores the BTOP string of every hit line after the threaded search. That is
       inferred from the timings, not profiled.
+  - **Raw scoring only near the cut, `SEAR_RAW_BAND`** (owner 2026-12-13: "yes, score only hits near the cut and test
+    it"; therioserver `/home/toki/tmp/sear_band/band.log`; the tested `sear` copy there is byte-identical to the committed
+    one, md5 87447f7b...):
+    - Rule: a straight line bits = a raw + b is fitted on the shuffled hits (they carry both scores) and the raw cut is
+      converted to bits. Hits more than SEAR_RAW_BAND bits (default 3) above it pass and hits more than 3 below fail
+      without scoring the BTOP string; only hits inside the band are scored. Bits mode is unchanged.
+    - Toy (`tests/test_sear_raw_score.sh` with this sear): PASS (BTOP = ssearch36 SW score for all 1,050 hits; raw 102
+      loci, bits 104, as before). Bands on the chromosome: e.g. e1-1 55.59-61.59 bits, e2-1 50.06-56.06.
+    - Identity: every run gave the same BED files as full raw scoring (`sear_rawtime/raw3k_1` at 3 kb, `raw1k_1` at 1 kb):
+      0 of 8 differ in all 8 band runs, also with a narrow band of 0.5 bit. Bits-mode runs equal the main run (0 of 8).
+    - Time at 3 kb, 3 rounds (load about 60 from other users):
+
+      | mode | wall s | mean CPU s (user+sys) |
+      |---|---|---|
+      | bits | 278, 273, 272 | 3,532 |
+      | raw, band 3 | 344, 279, 279 | 3,663 |
+      | raw, full | 349, 343, 342 | 3,619 |
+
+    - In rounds 2 and 3 the band removes almost all of the raw-mode cost (279 s against 272-273 s in bits mode). Round 1
+      took as long as full raw scoring (344 s, with higher CPU, 3,950 s user). I could not explain round 1 from the logs.
 
 **Cut rules compared, raw score** (owner 2026-12-13: "yes, run the cut rule comparison on the chromosome"; therioserver
 `/home/toki/tmp/sear_cutrules/cutrules.log`, cuts in `cuts.tsv`).
