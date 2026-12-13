@@ -681,9 +681,11 @@ therioserver at 16 threads, with agreement on all six:
 - bits of one alignment: 48.6 against a 2,210-bp sequence, 48.7 against the same padded to 3,000 bp or a 400-bp piece.
 
 **Whole chromosome: `-E "1e-6 1e-6"` changes nothing with the branch cut, adds 6 loci with main's cut** (2026-12-13, autonomous follow-up of the second session's F4;
-therioserver `/home/toki/tmp/handoff_check/e2.sh`, log `e2.log`). With one `-E` value ssearch36 reports repeat
-(secondary) alignments only down to e_cut/10 (`doc/fasta36.1` line 203), so sear's `-E 1e-6` means E <= 1e-7 for
-them. sear 5ead22b against the same sear with `-E "1e-6 1e-6"` in both genome-search lines, NC_080169.1, 8 queries,
+therioserver `/home/toki/tmp/handoff_check/e2.sh`, log `e2.log`). With one `-E` value ssearch36 limits repeat
+(secondary) alignments by e_cut_r = e_cut/10 (`doc/fasta36.1` line 203). In the source (36.3.8j1 `comp_lib9.c`
+1535-1545) e_cut_r works twice: a window gets further alignments only if its best alignment has E <= e_cut_r, and
+then only down to the score at E = e_cut_r. Which of the two removed a given locus was not tested.
+sear 5ead22b against the same sear with `-E "1e-6 1e-6"` in both genome-search lines, NC_080169.1, 8 queries,
 16 threads: 0 of 24 output files differ (BED, copies, raw hits: e.g. e2-1 89,655 raw hits in both); 76,006 merged
 loci in both; 368 s vs 379 s. The F4 case was on a 3-Mb piece, where the cut for e1-2 was 43.2 bits; on the whole
 chromosome the branch cuts of e2-1 and e2-4 are 55.3 and 55.0 bits (read from `e2.sh` logs).

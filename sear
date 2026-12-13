@@ -649,8 +649,9 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
     # shuffles seeded by the clock, so the same search reported other hits and other scores every time. -z 3 uses fixed
     # parameters: the bit score is a linear function of the Smith-Waterman score, which moves by about 0.1 bit with the
     # window length (2026-12-13; SEAR_CUT_SCORE=raw filters on the SW score itself). -E "1e-6 1e-6" only limits the output;
-    # both values are needed: with one value ssearch36 reports repeat (secondary) alignments only down to E/10
-    # (fasta36.1), which dropped loci above the cut where the cut is low (3-Mb piece: 27 of 780 e1-1 loci; owner
+    # both values are needed: the second (e_cut_r, default E/10) decides repeat (secondary) alignments in a window:
+    # reported only if the window's best alignment has E <= e_cut_r, and only down to the score at E = e_cut_r
+    # (FASTA36 comp_lib9.c). With one value, loci above the cut were missing where the cut is low (3-Mb piece: 27 of 780 e1-1 loci; owner
     # 2026-12-13, docs/WINDOW_SIZE.md); whole hedgehog chromosome: unchanged with the default cut, +6 loci with main's cut.
     # the cut is the query's own (SHUF_CUT above), or E <= 1e-10 when there is none.
     ssearch_bank "$query" "$bank" \
