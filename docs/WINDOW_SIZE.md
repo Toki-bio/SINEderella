@@ -288,10 +288,55 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
   - With 10,000 windows q95 still flips between neighbouring whole numbers, so the range stays (e1-1 3.7 bits).
   - Bits mode has the same coarseness, in steps of 0.46 bit times 4. This is probably also most of the 2-6 bit moves
     with file order in test 3.
-- **Conclusion:** none of the sampling rules gives a stable cut, because the spread comes from the estimator (two order
-  statistics, their difference multiplied by 4), not from which windows are sampled. A fixed E cut is stable but
-  discards 15-27 % of the loci of the e1 queries. A smoother estimator (a fit to many quantiles of the top part, or a
-  maximum-likelihood fit) is untested and would change results: owner's decision.
+- **Conclusion:** none of the sampling rules gives a stable cut. A fixed E cut is stable but discards 15-27 % of the
+  loci of the e1 queries. The test of smoother fits below shows that both causes matter: the estimator's coarseness, and
+  the sampling noise of 2,000 windows.
+
+**Smoother cut fits** (owner 2026-12-13: "yes, test the smoother cut fit on the chromosome"; therioserver
+`/home/toki/tmp/sear_cutrules/smooth/smoothfit.log`, fit code `fit.awk` beside it).
+- **Fits**, all on the best raw score per shuffled window, as `shuffle_cut.py` reads it:
+  - A: sear's current fit, from the 80 % and 95 % points;
+  - B: a least-squares line through the top 20 % on the Gumbel scale;
+  - C: maximum likelihood, with the top 20 % observed and the other windows counted as lower without their scores.
+  - The cut is mu + beta ln(nlib/2) in each case.
+- **Controls:**
+  - Simulated Gumbel scores (mu 80, beta 6, whole numbers, true cut 124.2 raw): all three fits centre on the true cut.
+    The spread over 5 seeds was:
+
+    | fit | 2,000 windows | 10,000 windows |
+    |---|---|---|
+    | A | 6.9 raw | 3.9 raw |
+    | B | 4.0 raw | 1.5 raw |
+    | C | 6.7 raw | 2.6 raw |
+
+  - The same 5 seeds gave identical numbers under gawk and the server's mawk.
+  - On the chromosome, fit A reproduces all 288 replicate cuts of the cut-rule comparison (0 differ).
+- **Chromosome, the same replicates as above:** mean cut range over 8 queries, bits.
+
+  | rule | A (current) | B (least squares) | C (max. likelihood) |
+  |---|---|---|---|
+  | part1_2k (current sample) | 3.75 | 3.62 | 3.27 |
+  | spread_2k | 3.02 | 3.10 | 2.41 |
+  | spread_10k | 2.46 | **1.66** | 2.19 |
+  | spread_2k_med5 (4 replicates only) | 1.21 | 1.14 | 1.28 |
+
+  - With 2,000 windows the smoother fits barely help: sampling noise is as large as the estimator's steps.
+  - With 10,000 windows, B is the steadiest single-sample rule. Its loci change between the lowest and highest cut is:
+
+    | query | B, spread_10k | A, part1_2k (now) |
+    |---|---|---|
+    | e1-1 | 2.1 % | 15.2 % |
+    | e1-2 | 3.9 % | 4.9 % |
+    | e1-3 | 3.8 % | 7.6 % |
+    | e2 queries | <= 0.1 % | <= 0.2 % |
+
+    The e2 queries keep ranges of 1.4-2.8 bits, but there the loci barely change.
+  - The median cut moves by less than about 1 bit between fits, so the smoother fits do not shift the cut's level. The
+    null windows above the median cut are similar too (sh3k 26-88 windows for all fits).
+  - The median of 5 seeds is about as steady as B with 10,000 windows, but has only 4 replicates here and needs 5 searches.
+- **Conclusion:** the steadiest single-sample rule tested is the least-squares fit on 10,000 windows spread over the
+  genome. It halves the mean cut range (3.75 to 1.66 bits) and cuts the worst loci change from 15 % to 4 %. Some spread
+  remains (about 1.7 bits). Adopting it changes results: owner's decision.
 
 ## Tests 1-3 of the testing plan (chromosome NC_080169.1, 127.4 Mb, main geometry)
 
