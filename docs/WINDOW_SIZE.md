@@ -436,6 +436,30 @@ the old cut: `SEAR_CUT_SAMPLE=part1 SHUFFLE_N=2000 SEAR_CUT_FIT=quantile`).
 The calibration search has no `-E` (`-b "=N" -d 0`). Not yet measured on a whole genome (larger parts move both the cut
 and the cap).
 
+**Identity counting gap columns** (owner 2026-12-13: "count gaps in the identity filter, test how loci change";
+therioserver `/home/toki/tmp/sear_idgaps/igtest.log`; scratch copy `sear_ig` with SEAR_ID_GAPS=1: identity = 100 M /
+(M + X + G) from BTOP, in the 65 % filter and the output column; old cut settings so that the control equals main).
+- Control (gaps not counted) = main run: 0 of 8 BED files differ.
+
+  | query | L | loci main | loci, gaps counted | lost / extra | lost loci by main identity 65-70 / 70-75 / 75-80 / >= 80 |
+  |---|---|---|---|---|---|
+  | e1-1 | 159 | 14,095 | 5,716 | 8,378 / 0 | 3,447 / 3,371 / 1,414 / 146 |
+  | e1-2 | 175 | 19,572 | 5,020 | 14,556 / 0 | 4,207 / 5,294 / 3,683 / 1,372 |
+  | e1-3 | 142 | 14,465 | 6,851 | 7,625 / 0 | 3,268 / 3,088 / 1,088 / 181 |
+  | e2-1 | 196 | 56,592 | 52,254 | 4,341 / 0 | 1,715 / 1,502 / 948 / 176 |
+  | e2-3longA | 276 | 34,488 | 28,695 | 5,796 / 0 | 3,083 / 2,529 / 156 / 28 |
+  | e2-3longB | 349 | 11,552 | 8,995 | 2,559 / 0 | 759 / 821 / 790 / 189 |
+  | e2-4 | 197 | 53,866 | 49,321 | 4,544 / 0 | 1,451 / 1,943 / 939 / 211 |
+  | e2-4long | 281 | 17,999 | 14,052 | 3,959 / 0 | 933 / 1,316 / 809 / 901 |
+
+- Merged loci of all queries: 76,079 -> 59,023 kept (77.6 %), 17,056 lost. The kept loci drop by 5.1-10.9 identity
+  points on average when gaps are counted.
+- So the gap rule decides about a fifth of all loci and half to three quarters of the e1 loci (old copies with indels).
+  Which rule is right needs a false-locus control (e.g. a reversed, not complemented, chromosome) and a look at lost
+  copies; not done. Result changes: owner's decision.
+- Practical consequence: an ssearch36 build that counts gaps (as source 36.3.8j1 does by default, below) would silently
+  remove these loci from every sear run.
+
 **Identity column depends on the ssearch36 version.** The server's ssearch36 (sinederella env) prints identity =
 100 M / (M + X), without gap columns, and alignment length = M + X + G: toy with a 6-bp deletion and 4 mismatches gives
 96.49 (= 110/114) and length 120 (therioserver `/home/toki/tmp/sear_idtoy/`). The fasta36 source 36.3.8j1
