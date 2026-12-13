@@ -419,9 +419,16 @@ if (( len > SEAR_WIN - SEAR_STEP )); then
   echo "sear: WARNING: query $len bp is longer than the window overlap $((SEAR_WIN - SEAR_STEP)) bp; copies across a window border can be cut or lost" >&2
 fi
 # The per-query cut (below) is fitted on shuffled windows. SEAR_CUT_WIN / SEAR_CUT_STEP (default: the search windows) set
-# their geometry, SEAR_CUT_SAMPLE which windows: part1 (default; every 20th window from the start of the bank, as before) or
-# spread (evenly over the whole bank). Defaults = the behaviour before 2026-12-13.
-SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_STEP}; SEAR_CUT_SAMPLE=${SEAR_CUT_SAMPLE:-part1}
+# their geometry, SEAR_CUT_SAMPLE which windows: spread (default since 2026-12-13; evenly over the whole bank) or part1 (every
+# 20th window from the start of the bank, the rule before). SHUFFLE_N windows are shuffled (default 10,000; was 2,000), and
+# SEAR_CUT_FIT says how the Gumbel curve is fitted to their best scores: ls (default; least squares through the top 20 %)
+# or quantile (through the 80 % and 95 % points, the rule before). Owner 2026-12-13: "yes, implement the least-squares fit
+# on 10,000 spread windows" (docs/WINDOW_SIZE.md: on the hedgehog chromosome the cut's range over 8 replicates fell from
+# 3.75 to 1.66 bits). The cut before 2026-12-13: SEAR_CUT_SAMPLE=part1 SHUFFLE_N=2000 SEAR_CUT_FIT=quantile.
+SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_STEP}; SEAR_CUT_SAMPLE=${SEAR_CUT_SAMPLE:-spread}
+SEAR_SHUFFLE_N=${SHUFFLE_N:-10000}; SEAR_CUT_FIT=${SEAR_CUT_FIT:-ls}
+[[ "$SEAR_SHUFFLE_N" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SHUFFLE_N must be a positive integer (got '$SEAR_SHUFFLE_N')" >&2; exit 1; }
+[[ "$SEAR_CUT_FIT" == ls || "$SEAR_CUT_FIT" == quantile ]] || { echo "sear: SEAR_CUT_FIT must be ls or quantile (got '$SEAR_CUT_FIT')" >&2; exit 1; }
 [[ "$SEAR_CUT_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_CUT_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_CUT_WIN and SEAR_CUT_STEP must be positive integers" >&2; exit 1; }
 [[ "$SEAR_CUT_SAMPLE" == part1 || "$SEAR_CUT_SAMPLE" == spread ]] || { echo "sear: SEAR_CUT_SAMPLE must be part1 or spread (got '$SEAR_CUT_SAMPLE')" >&2; exit 1; }
 # Score of the cut (2026-12-13, docs/WINDOW_SIZE.md, owner: raw cut "Yes"). bits (default, as before): the cut and the
@@ -455,7 +462,7 @@ if [[ "$SEAR_CUT_SCORE" == raw ]] && awk '!/^>/ && toupper($0) ~ /N/ {f = 1} END
 fi
 SEAR_RAW_BAND=${SEAR_RAW_BAND:-3}
 [[ "$SEAR_RAW_BAND" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "sear: SEAR_RAW_BAND must be a number of bits >= 0 (got '$SEAR_RAW_BAND')" >&2; exit 1; }
-WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/${SHUFFLE_N:-2000}"
+WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/$SEAR_SHUFFLE_N"
 # Parts in RAM (2026-12-13, docs/WINDOW_SIZE.md): with SEAR_PARTS_DIR set (e.g. /dev/shm) the parts are written to a private
 # folder there (sear_parts.XXXXXX) and linked into this directory under the usual names, so every later step reads them as
 # before. The folder is named in <bank>.2k.ramdir; wherever parts are removed, that folder goes too (sear_rm_ramdir; the
@@ -510,9 +517,9 @@ else
 fi
 
 # The cut of this query (2026-11-21, docs/REPRODUCIBILITY.md). ssearch36 -z 11 -E 2 gave every query its own threshold from
-# shuffled library sequences, with a seed from the clock. The same is done here with a fixed seed: up to 2,000 windows of the
-# first part are shuffled once per bank (tools/shuffle_cut.py, kept with the parts), the query is searched against them
-# with the same options, and the cut is the bit score that 2 shuffled windows of a part are expected to reach.
+# shuffled library sequences, with a seed from the clock. The same is done here with a fixed seed: up to SHUFFLE_N windows
+# (see SEAR_CUT_SAMPLE above) are shuffled once per bank (tools/shuffle_cut.py, kept with the parts), the query is searched
+# against them with the same options, and the cut is the score that 2 shuffled windows of a part are expected to reach.
 SHUF="${WB_BASE}.2k.part_shuffled.fa"
 SHUF_TOOL="${SINEDERELLA_TOOLS:-$(dirname "$(readlink -f "$0")")/tools}/shuffle_cut.py"
 [[ -f "$SHUF_TOOL" ]] || SHUF_TOOL="$(dirname "$(readlink -f "$0")")/tools/shuffle_cut.py"
@@ -520,14 +527,14 @@ SHUF_TOOL="${SINEDERELLA_TOOLS:-$(dirname "$(readlink -f "$0")")/tools}/shuffle_
 if [[ ! -s "$SHUF" || ! -s "${SHUF%.fa}.n" ]]; then
   if [[ "$SEAR_CUT_WIN" == "$SEAR_WIN" && "$SEAR_CUT_STEP" == "$SEAR_STEP" && "$SEAR_CUT_SAMPLE" == part1 ]]; then
     _first="$(printf '%s\n' "${WB_BASE}".2k.part_*.bnk | head -n 1)"
-    _ns="$(python3 "$SHUF_TOOL" shuffle "$_first" "$SHUF" --max "${SHUFFLE_N:-2000}")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
+    _ns="$(python3 "$SHUF_TOOL" shuffle "$_first" "$SHUF" --max "$SEAR_SHUFFLE_N")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
     echo "$_ns $(awk '/^>/{n++} END{print n+0}' "$_first")" > "${SHUF%.fa}.n"
   else
     # cut windows cut apart from the search windows (docs/WINDOW_SIZE.md): SEAR_CUT_WIN / SEAR_CUT_STEP windows of the bank,
     # numbered in order. part1 = every 20th window from the first, i.e. the windows seqkit split2 -p 20 puts in part 1
     # (round-robin), as the default path; spread = windows evenly spaced over the whole bank. Windows per part = total / 20.
     _tot=$(seqkit sliding -g -s "$SEAR_CUT_STEP" -W "$SEAR_CUT_WIN" "$WORKING_BANK" | awk '/^>/{n++} END{print n+0}')
-    _nmax=${SHUFFLE_N:-2000}
+    _nmax=$SEAR_SHUFFLE_N
     if [[ "$SEAR_CUT_SAMPLE" == spread ]]; then _stride=$(( _tot / _nmax > 1 ? _tot / _nmax : 1 )); else _stride=20; fi
     seqkit sliding -g -s "$SEAR_CUT_STEP" -W "$SEAR_CUT_WIN" "$WORKING_BANK" \
       | awk -v st="$_stride" -v nmax="$_nmax" '/^>/{i++; keep=((i-1)%st==0 && k<nmax); if(keep) k++} keep' > "${SHUF%.fa}.src.fa"
@@ -551,7 +558,7 @@ else
     > "_shuffled_$qname.m8" 2> /dev/null || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
   SHUF_UNIT="bits"
 fi
-SHUF_CUT="$(python3 "$SHUF_TOOL" cut "_shuffled_$qname.m8" "$SHUF_NS" "$SHUF_NPART" | awk -F'\t' 'NR==1{print $2}')"
+SHUF_CUT="$(python3 "$SHUF_TOOL" cut "_shuffled_$qname.m8" "$SHUF_NS" "$SHUF_NPART" --fit "$SEAR_CUT_FIT" | awk -F'\t' 'NR==1{print $2}')"
 rm -f "_shuffled_$qname.m8"
 # Raw mode scores the BTOP string only of hits whose bit score lies within SEAR_RAW_BAND bits of the cut (converted to bits
 # by a straight line fitted on the shuffled hits, which carry both scores). Hits above the band pass and hits below it fail
@@ -565,7 +572,7 @@ if [[ "$SEAR_CUT_SCORE" == raw && -n "$SHUF_CUT" && -s "_rawfit_$qname.txt" ]]; 
 fi
 rm -f "_rawfit_$qname.txt"
 # fewer than 30 shuffled windows with a score (a tiny bank): no cut of its own, the fixed one (E <= 1e-10) instead
-echo "cut for $query: ${SHUF_CUT:-none (fixed cut E <= 1e-10)} $SHUF_UNIT ($SHUF_NS shuffled windows, $SHUF_NPART windows per part)"
+echo "cut for $query: ${SHUF_CUT:-none (fixed cut E <= 1e-10)} $SHUF_UNIT ($SHUF_NS shuffled windows, $SHUF_NPART windows per part, fit $SEAR_CUT_FIT)"
 
 : > "$WORKING_BANK".all_hits.txt
 

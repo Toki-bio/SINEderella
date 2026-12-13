@@ -385,6 +385,48 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
   cut rises by 7.3 against 4.8 for the quantile fit, because those windows fall inside its top-20 % fit range. Shuffled
   windows with unusually high scores (e.g. low-complexity sequence) would raise an `ls` cut more.
 
+**New default cut, chromosome test** (owner 2026-12-13: "yes, implement the least-squares fit on 10,000 spread windows";
+therioserver `/home/toki/tmp/sear_fit/fittest.log`; defaults now SEAR_CUT_SAMPLE=spread, SHUFFLE_N=10000, SEAR_CUT_FIT=ls;
+the old cut: `SEAR_CUT_SAMPLE=part1 SHUFFLE_N=2000 SEAR_CUT_FIT=quantile`).
+- Checks: toy raw-score test PASS; pytest 1 passed; old settings in bits mode give the main run's BED files (0 of 8
+  differ); every new raw cut equals fit B of the smooth-fit test (e.g. e1-1 124.66).
+- Loci, new against old cut (one replicate of the old cut, so the level differences are partly its noise):
+
+  | query | old bits cut, loci | new bits cut, loci (lost / extra) |
+  |---|---|---|
+  | e1-1 | 59.0, 14,095 | 60.4, 13,288 (807 / 0) |
+  | e1-2 | 57.7, 19,572 | 57.9, 19,379 (197 / 0) |
+  | e1-3 | 59.7, 14,465 | 59.0, 14,663 (0 / 199) |
+  | e2-1 | 53.3, 56,592 | 55.3, 56,575 (22 / 0) |
+  | e2-3longA | 68.4, 34,488 | 66.3, 34,492 (0 / 5) |
+  | e2-3longB | 62.1, 11,552 | 60.9, 11,553 (0 / 1) |
+  | e2-4 | 54.0, 53,866 | 55.0, 53,858 (9 / 0) |
+  | e2-4long | 58.2, 17,999 | 58.0, 17,999 (0 / 0) |
+
+  Merged loci: 75,878 of 76,079 main loci kept (99.74 %); 75,891 of 76,006 new loci in the main run.
+- Time: 357 s (bits) and 366 s (raw) against 275 s: about 10 s per query to search 10,000 shuffled windows instead of
+  2,000. This cost does not grow with the genome, so it is small on a whole genome.
+- Caveat: the least-squares fit is less robust to a few high-scoring shuffled windows (recheck above).
+
+**N in the genome** (owner 2026-12-13: "test N handling in the shuffle and across gaps"; therioserver
+`/home/toki/tmp/sear_ntest_run/ntest.log`, `ntest2.log`; toy `/home/toki/tmp/sear_ntoy3/`).
+- **How ssearch36 scores N:** N against any base, N against N and lowercase n all score -1; R or Y against a matching
+  base +2 (toys against a 200-bp perfect match, SW 1000: two Ns 988, two R/Y 994). sear's raw scorer counted N pairs as
+  mismatches (-4): 5 single Ns gave raw 766 against SW 781, a 20-N block 640 against 700. Fixed in 8bd45d1 (N pairs -1),
+  with `tests/test_sear_raw_n.sh` (old scorer FAILS, fixed PASSES: 22 of 22 HSPs equal, 8 with N; the existing raw-score
+  test still PASSES). Limit: BTOP shows N:N columns as identities, so a query that itself carries N is scored +5 there
+  instead of -1; sear now warns in raw mode when the query has N. Bits mode is not affected.
+- **Across gaps (toy):** an N run inserted into a 200-bp copy is aligned as gap columns in one HSP for 10, 50 and 100 N
+  (span 210-300, identity unchanged at 89 % because gaps are not counted). A 500-N run splits the copy into two HSPs
+  of 100 query bases each, and neither passes the 0.8 L length rule. A 100-N run 40 bases into the copy leaves a 160-bp
+  piece that passes. An N run next to a copy changes nothing.
+- **Real chromosome:** letters are only A, C, G, T and N (0 other codes, so R/Y scoring does not arise here). 364 N runs, 1,093,663 bp, none shorter than 10 bp, longest 384,716 bp. None of the main run's
+  loci overlap an N run; 2-19 loci per query lie within 50 bp of one.
+- **Shuffle:** 38 of the first 2,000 windows of part 1 contain N (69,818 N); `shuffle()` scatters them through the
+  window. Control: the current library reproduces sear's logged cuts for 8 of 8 queries. One-seed cuts with N-free
+  windows or with Ns kept in place moved by -3.5 to +3.1 bits, as much as the seed noise; the 5-seed comparison is in
+  `ntest2.log`.
+
 **The `-E 1e-6` output cap does not cut into the hits above the cut** (ChatGPT's concern, 2026-12-13; therioserver
 `/home/toki/tmp/sear_ecap/ecap2.sh`): part 1 (3,184 windows) searched with `-E 1` for all 8 queries. E = 1e-6 lies at
 50.5-51.7 bits, below every cut (53.3-68.4); 0 hits at or above the cut have E > 1e-6. Smallest margin e2-1, 2.4 bits.
