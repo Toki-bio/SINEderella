@@ -155,6 +155,22 @@ with the run's own per-query cuts imposed, 10 queries, 48 threads. Compared with
   loaded by other tests (load about 85 of 128 cores), so this is not a speed comparison. The chromosome tests measured
   under equal conditions (1.64x faster) stand.
 
+**Cut rounded up to a whole bit** (owner 2026-12-13: "compare the cuts with round-up instead of 0.1 rounding";
+`/home/toki/tmp/sear_winsz/roundup/roundup.log`). Each run cut was raised to the next whole bit (69.8 to 70, 56.4 to 57).
+- **Chromosome, real reruns (3-kb and 1-kb windows, each at both cuts):** e1-1 at 69.8 loses 119 loci, 118 of them at
+  the cut. At 70 it loses 1. The other queries change little, because raw scores come in steps of about 0.46 bit, so for
+  them the rounded cut selects the same raw score as before.
+- **Control:** filtering the 0.1-cut output at the rounded cut gives the same loci as a rerun, except 19 of 210,480 lines
+  (3 kb) and 33 (1 kb). So the whole-genome figures below, made by filtering, are good to about 0.02 %.
+- **Whole genome:**
+  - 3-kb loci kept by 1-kb windows: 1,863,417 of 1,863,519 (99.995 %), against 99.937 % at the 0.1 cuts.
+  - The e1-1 loss falls from 2,631 to 37 and the piece 281-349 loss from 1,317 to 7.
+  - Ties remain possible at any cut: e1-2 at 67 still has 5 lost and 6 extra loci exactly at the cut.
+- **Cost of rounding up:** the 3-kb run loses 5,184 merged loci (0.28 %), mostly e1-1, e1-2 and e1-3 (about 2,600, 5,500
+  and 5,400 hits), because their cuts rise by 0.2-0.8 bit.
+- **Differences that no cut removes:** e2-4long (242 lost, 1,113 extra), e2-3longB (234, 706) and piece 1-280 (120, 455)
+  are the same at both cuts. They are real differences between the window sizes.
+
 ## Window parts in RAM (`SEAR_PARTS_DIR`, commit 6cb69c0)
 
 Asked by the owner on 2026-12-13: "write the RAM option into the branch". The background is in knowlege
