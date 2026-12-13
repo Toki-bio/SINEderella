@@ -271,6 +271,24 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
 
     - In rounds 2 and 3 the band removes almost all of the raw-mode cost (279 s against 272-273 s in bits mode). Round 1
       took as long as full raw scoring (344 s, with higher CPU, 3,950 s user). I could not explain round 1 from the logs.
+    - **Fresh recheck** (independent agent reading the code, 2026-12-13): the filter is as described; it is exact as long as
+      every genome hit has |bits - (a raw + b)| below the band. It also found no guard on the fitted slope a; added in
+      f632072 (band off unless 0.3 < a < 0.6; toy PASS, same 102 / 104 loci).
+    - **Is the deviation below 3 bits, also in short windows?** Measured directly (therioserver
+      `/home/toki/tmp/sear_devchk/`, `q_*.dev.tsv`): 9,096 chromosome windows, a third kept at 3,000 bp and the rest cut to
+      random lengths 60-3,000 bp, searched with `-m 8CB -E 10`; the line fitted on the full windows is
+      bits = 0.45875-0.45877 raw + 3.12-3.24 for e1-1, e2-1 and e2-4long. Largest deviation from it:
+
+      | window length | e1-1 | e2-1 | e2-4long |
+      |---|---|---|---|
+      | 3,000 | -0.05..0.06 | -0.05..0.05 | -0.05..0.05 |
+      | 1,000-2,999 | -0.06..0.06 | -0.05..0.05 | -0.05..0.06 |
+      | 300-999 | -0.06..0.08 | -0.05..0.09 | -0.04..0.12 |
+      | 60-299 | -0.01..0.41 | 0.00..0.45 | 0.00..0.52 |
+
+      So the worst case (0.52 bit, windows under 300 bp at sequence ends) is about 6 times smaller than the band. The
+      band in sear is fitted on shuffled hits instead; for e1-1 its centre (58.59 bits) is 0.11 bit from the genome line at
+      the same raw cut.
 
 **Cut rules compared, raw score** (owner 2026-12-13: "yes, run the cut rule comparison on the chromosome"; therioserver
 `/home/toki/tmp/sear_cutrules/cutrules.log`, cuts in `cuts.tsv`).
@@ -359,6 +377,19 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
 - **Conclusion:** the steadiest single-sample rule tested is the least-squares fit on 10,000 windows spread over the
   genome. It halves the mean cut range (3.75 to 1.66 bits) and cuts the worst loci change from 15 % to 4 %. Some spread
   remains (about 1.7 bits). Adopting it changes results: owner's decision.
+- **Fresh recheck of the least-squares fit** (independent agent, 2026-12-13; local notes
+  `scratchpad/recheck/lsfit.md`): the `ls` code in `tools/shuffle_cut.py` matches a correct least-squares Gumbel fit (score
+  on reduced variate, plotting position (r - 0.5)/n, top 20 %). On simulated scores rounded to 0.1 (not whole numbers)
+  both fits are unbiased and `ls` is only about 4 % less spread, so its gain comes from whole-number raw scores, where
+  the quantile fit jumps in steps. **Weak point:** with 1 % of the shuffled windows scoring 30 units too high, the `ls`
+  cut rises by 7.3 against 4.8 for the quantile fit, because those windows fall inside its top-20 % fit range. Shuffled
+  windows with unusually high scores (e.g. low-complexity sequence) would raise an `ls` cut more.
+
+**Identity column depends on the ssearch36 version.** The server's ssearch36 (sinederella env) prints identity =
+100 M / (M + X), without gap columns, and alignment length = M + X + G: toy with a 6-bp deletion and 4 mismatches gives
+96.49 (= 110/114) and length 120 (therioserver `/home/toki/tmp/sear_idtoy/`). The fasta36 source 36.3.8j1
+(`C:\work\zooinformatics_course_internal\src\fasta36\src\mshowbest.c` 606, 662) prints nident / lc with gap columns
+counted, unless `-G`. So an ssearch36 update can change what the 65 % identity filter keeps; check this toy after any update.
 
 ## Tests 1-3 of the testing plan (chromosome NC_080169.1, 127.4 Mb, main geometry)
 
