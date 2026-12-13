@@ -630,3 +630,8 @@ users kept the load at 60-78 of 128 cores.
 **Server test folders deleted** (owner 2026-12-13: "yes, delete them"): every `/home/toki/tmp/sear_*` folder of these
 tests and the clones `/home/toki/SINEderella_winsz_db6f0f2`, `_7c6f025` on therioserver were removed. The server paths
 named above no longer exist; the numbers in this document are the record, and each test can be rerun from its script.
+
+**Owner decisions 2026-12-13:** "keep the least-squares cut, accept the 14 % slowdown". The least-squares cut on 10,000
+spread windows stays the default (db6f0f2) despite its weaker robustness to contamination (+7.3 vs +4.8 bits with 1 %
+planted copies); sear's own identity stays the default (24c3647). Open question from the owner: whether to have an agent
+find how to avoid the slowdown, possibly by patching ssearch36.
