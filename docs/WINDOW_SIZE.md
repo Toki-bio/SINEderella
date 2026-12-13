@@ -138,6 +138,23 @@ Results (`/home/toki/tmp/sear_winsz/cut_tests.log`, branch 01cca88):
   - The noise of a fit to the top 20 % of 2,000 maxima is about as large as the effect of where the sample comes from.
   - The cut from 3-kb windows makes the search-window size and the cut independent (the control columns agree exactly).
 
+**Step 4, whole hedgehog genome** (`/home/toki/tmp/sear_winsz/step4.log`): 1-kb windows (`SEAR_WIN=1000 SEAR_STEP=600`)
+with the run's own per-query cuts imposed, 10 queries, 48 threads. Compared with the run's raw sear output
+(`run_20261209_175858/genome.clean_step1/searches/gen-*.bed.before_satellites`, main geometry).
+- **Loci:** main 1,868,703, branch 1,866,245. Main's loci kept 1,867,520 (99.94 %); branch loci kept by main 99.98 %.
+  1,142 of the 1,183 lost loci are 400 bp or shorter.
+- **Two queries make most of the loss:** e1-1 lost 2,631 hits and the 69-bp piece 281-349 lost 1,317. In main, 2,594
+  and 1,310 of those hits score exactly the cut (69.8 and 56.4 bits); the branch has none at the cut for these two
+  queries. Every other query loses 13-242 hits, almost none near the cut.
+- **Cause, checked directly** (`/home/toki/tmp/sear_winsz/bitchk/`): the same alignment, Smith-Waterman score 145, gets
+  69.8 bits in a 3,000-bp window and 69.7 in a 1,000-bp window. The 69-bp piece shows the same, 56.4 against 56.3. With
+  `-z 3` the bit score depends slightly on the length of the library sequence. A hit lying exactly on a cut printed to
+  0.1 bit drops out when the window length changes. This also means that in main, a copy in the shorter last window of a
+  contig can score 0.1 bit differently from the same copy elsewhere.
+- **Time:** 3,169 s for the branch, against 45.3 min (2,718 s) for the run's own search. The branch ran on a machine
+  loaded by other tests (load about 85 of 128 cores), so this is not a speed comparison. The chromosome tests measured
+  under equal conditions (1.64x faster) stand.
+
 ## Window parts in RAM (`SEAR_PARTS_DIR`, commit 6cb69c0)
 
 Asked by the owner on 2026-12-13: "write the RAM option into the branch". The background is in knowlege
