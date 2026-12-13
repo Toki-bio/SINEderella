@@ -408,7 +408,17 @@ done
 # Reuse only the splits of THIS bank, unchanged: a stamp (path, size, mtime) is written with them. Until 2026-10-19 any
 # *.2k.part_*.bnk in the directory was reused and searched, also another genome's (GLM audit).
 WB_BASE="$(basename "$WORKING_BANK")"
-WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")")"
+# Window geometry (2026-12-13, docs/WINDOW_SIZE.md): SEAR_WIN bp windows every SEAR_STEP bp; defaults = the 3,000 / 2,000
+# used since 2026-10-14, so a run without these variables is unchanged. The geometry is part of the stamp, so splits cut
+# with another geometry are never reused.
+SEAR_WIN=${SEAR_WIN:-3000}; SEAR_STEP=${SEAR_STEP:-2000}
+[[ "$SEAR_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_WIN and SEAR_STEP must be positive integers (got '$SEAR_WIN' '$SEAR_STEP')" >&2; exit 1; }
+(( SEAR_STEP < SEAR_WIN )) || { echo "sear: SEAR_STEP ($SEAR_STEP) must be smaller than SEAR_WIN ($SEAR_WIN)" >&2; exit 1; }
+# the length rule is applied per window: a copy longer than the overlap can lie whole in no window
+if (( len > SEAR_WIN - SEAR_STEP )); then
+  echo "sear: WARNING: query $len bp is longer than the window overlap $((SEAR_WIN - SEAR_STEP)) bp; copies across a window border can be cut or lost" >&2
+fi
+WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP"
 if compgen -G "${WB_BASE}.2k.part_*.bnk" >/dev/null 2>&1 && [[ -f "${WB_BASE}.2k.stamp" && "$(cat "${WB_BASE}.2k.stamp")" == "$WB_STAMP" ]]; then
   echo "skipping 2k split (reusing the splits of this bank)"
 else
@@ -418,7 +428,7 @@ else
   # streamed into the 20 parts (2026-10-24): the whole window bank (1.5 x the genome, 3.1 GB for rsi) was written first and
   # stayed on disk for the whole of step 1, read by nothing; the parts are byte-identical (rsi, all 20 compared)
   rm -rf "${WB_BASE}.2k.split.tmp"; mkdir "${WB_BASE}.2k.split.tmp"
-  seqkit sliding -g -s 2000 -W 3000 "$WORKING_BANK" | seqkit split2 -p 20 -O "${WB_BASE}.2k.split.tmp"
+  seqkit sliding -g -s "$SEAR_STEP" -W "$SEAR_WIN" "$WORKING_BANK" | seqkit split2 -p 20 -O "${WB_BASE}.2k.split.tmp"
   for _p in "${WB_BASE}".2k.split.tmp/stdin.part_*; do
     _n=${_p##*/stdin.part_}; mv "$_p" "${WB_BASE}.2k.part_${_n%.*}.bnk"
   done
