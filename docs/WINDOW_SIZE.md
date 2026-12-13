@@ -501,7 +501,7 @@ therioserver `/home/toki/tmp/sear_idgaps/igtest.log`; scratch copy `sear_ig` wit
 100 M / (M + X), without gap columns, and alignment length = M + X + G: toy with a 6-bp deletion and 4 mismatches gives
 96.49 (= 110/114) and length 120 (therioserver `/home/toki/tmp/sear_idtoy/`). The fasta36 source 36.3.8j1
 (`C:\work\zooinformatics_course_internal\src\fasta36\src\mshowbest.c` 606, 662) prints nident / lc with gap columns
-counted, unless `-G`. So an ssearch36 update can change what the 65 % identity filter keeps; check this toy after any update.
+counted, unless `-XG` (`initfa.c` 1378). FASTA36 `doc/readme.v36`, entry of 6 Dec 2024: the author switched the tabular identity to count gaps "as BLAST does", having thought BLAST did not; the 2017 release 36.3.8g on the server predates it. So an ssearch36 update can change what the 65 % identity filter keeps; check this toy after any update.
 
 **sear computes its own identity** (owner 2026-12-13: "yes, make sear compute its own identity"). `SEAR_IDENTITY=own`
 (default) reads the BTOP string (`-m 8CB`) and prints 100 M / (M + X), gap columns and columns with N left out, so the
@@ -626,3 +626,7 @@ users kept the load at 60-78 of 128 cores.
 - **The parts:** 3.9 GB, on disk or in /dev/shm; /dev/shm was empty afterwards.
 - **So:** RAM parts save 3.9 GB of disk for the duration of a run and no time. The server has 440 GB of file cache, so the
   parts written to disk are read from memory anyway.
+
+**Server test folders deleted** (owner 2026-12-13: "yes, delete them"): every `/home/toki/tmp/sear_*` folder of these
+tests and the clones `/home/toki/SINEderella_winsz_db6f0f2`, `_7c6f025` on therioserver were removed. The server paths
+named above no longer exist; the numbers in this document are the record, and each test can be rerun from its script.
