@@ -171,6 +171,34 @@ with the run's own per-query cuts imposed, 10 queries, 48 threads. Compared with
 - **Differences that no cut removes:** e2-4long (242 lost, 1,113 extra), e2-3longB (234, 706) and piece 1-280 (120, 455)
   are the same at both cuts. They are real differences between the window sizes.
 
+**Cut on the raw Smith-Waterman score instead of bits** (owner 2026-12-13: "compare the cuts on raw Smith-Waterman
+score instead of bits"; `/home/toki/tmp/sear_winsz/rawcut/rawcut.log`, scratch copy `sear_raw`, not in the branch).
+- **Getting the raw score:** ssearch36 36.3.8g prints no raw score (`-m 8CBr` adds nothing). It is recomputed from BTOP:
+  5 x matches - 4 x mismatches - (12 + 3 x gap length) per gap, from ssearch36's own parameters (+5/-4, open/ext -12/-3).
+  - Check 1: the highest recomputed score equals ssearch36's own highest SW score (`-m 9c`) in 195 of 195 windows.
+  - Check 2: in 2,000 real 3,000-bp windows every raw score maps to exactly one bit value.
+- **Raw cut per query:** the smallest raw score whose bit score in a 3,000-bp window reaches the run's cut. e1-1:
+  69.8 bits = raw 145; piece 281-349: 56.4 bits = raw 115. One raw unit is about 0.46 bit.
+- **Chromosome NC_080169.1, 10 queries, the run's own cuts, all four runs real:**
+
+  | query | bit cut: 3 kb vs 1 kb lost / extra | raw cut: 3 kb vs 1 kb lost / extra |
+  |---|---|---|
+  | e1-1 | 119 / 4 | 1 / 4 |
+  | piece 281-349 | 65 / 0 | 0 / 1 |
+  | the other 8 | 0-10 / 0-27, identical under both cuts | the same |
+
+  - Merged loci, 3-kb loci kept by 1-kb windows: 99.915 % with the bit cut, 99.993 % (76,401 of 76,406) with the raw cut.
+  - **Control:** with 3-kb windows the raw cut and the bit cut give exactly the same loci for all 10 queries (0 lost,
+    0 extra), and sear_raw in bit mode is identical to the earlier runs. So the raw cut costs nothing at 3 kb, unlike
+    rounding up (0.28 % of loci).
+- **Conclusion:** the tie losses come from the 0.1-bit dependence of the bit score on window length. A cut on the raw
+  score removes them completely and at no cost. What remains between 3-kb and 1-kb windows (5 lost, about 10 extra per
+  76,000) is the real effect of the window size. The whole genome was not rerun with the raw cut; the chromosome shows
+  the mechanism with every query.
+- **Possible change to sear (owner's decision, it changes results):** fit the cut and filter on the raw score, which is
+  the same in every window. In main this would also fix the 0.1-bit differences of copies in the shorter last window of a
+  contig.
+
 ## Window parts in RAM (`SEAR_PARTS_DIR`, commit 6cb69c0)
 
 Asked by the owner on 2026-12-13: "write the RAM option into the branch". The background is in knowlege
