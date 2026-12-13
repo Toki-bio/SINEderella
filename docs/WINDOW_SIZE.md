@@ -687,3 +687,19 @@ them. sear 5ead22b against the same sear with `-E "1e-6 1e-6"` in both genome-se
 16 threads: 0 of 24 output files differ (BED, copies, raw hits: e.g. e2-1 89,655 raw hits in both); 76,006 merged
 loci in both; 368 s vs 379 s. The F4 case was on a 3-Mb piece, where the cut for e1-2 was 43.2 bits; on the whole
 chromosome every cut is 53.3 bits or more. Not measured on a whole genome.
+
+**Default changed to `-E "1e-6 1e-6"`** (owner 2026-12-13: "change sear's default if plausible"; commit below). Test on
+the first 3 Mb of NC_080169.1 (therioserver `/home/toki/tmp/handoff_check/e3.sh`), full sear, 8 queries, three settings:
+
+| query | cut (bits) | loci `-E 1e-6` (old) | `-E "1e-6 1e-6"` | `-E "10 10"` |
+|---|---|---|---|---|
+| e1-1 | 47.0 | 753 | 780 | 780 |
+| e1-2 | 46.5 | 708 | 716 | 716 |
+| e1-3 | 45.7 | 574 | 605 | 605 |
+| e2-1, e2-4, e2-4long, e2-3longA, e2-3longB | 48.6-53.2 | same in all three | | |
+
+- `"1e-6 1e-6"` and `"10 10"`: 0 of 24 files differ on the 3-Mb piece. Whole chromosome: `"1e-6 1e-6"` changes none of the
+  24 files (section above), 379 s vs 368 s (one run each).
+- So the old default lost 27, 8 and 30 loci of three queries on a 3-Mb input. Inputs smaller than 3 Mb were not tested;
+  the first-alignment limit `1e-6` itself was not seen to cut anything at 3 Mb.
+- sear's tests (identity, query_path, raw_n, raw_score) PASS with gawk and mawk.
