@@ -385,6 +385,12 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
   cut rises by 7.3 against 4.8 for the quantile fit, because those windows fall inside its top-20 % fit range. Shuffled
   windows with unusually high scores (e.g. low-complexity sequence) would raise an `ls` cut more.
 
+**The `-E 1e-6` output cap does not cut into the hits above the cut** (ChatGPT's concern, 2026-12-13; therioserver
+`/home/toki/tmp/sear_ecap/ecap2.sh`): part 1 (3,184 windows) searched with `-E 1` for all 8 queries. E = 1e-6 lies at
+50.5-51.7 bits, below every cut (53.3-68.4); 0 hits at or above the cut have E > 1e-6. Smallest margin e2-1, 2.4 bits.
+The calibration search has no `-E` (`-b "=N" -d 0`). Not yet measured on a whole genome (larger parts move both the cut
+and the cap).
+
 **Identity column depends on the ssearch36 version.** The server's ssearch36 (sinederella env) prints identity =
 100 M / (M + X), without gap columns, and alignment length = M + X + G: toy with a 6-bp deletion and 4 mismatches gives
 96.49 (= 110/114) and length 120 (therioserver `/home/toki/tmp/sear_idtoy/`). The fasta36 source 36.3.8j1
