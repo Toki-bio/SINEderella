@@ -458,7 +458,7 @@ SEAR_RAWFN='function raw(b,   num,tok,n,k,i,j,np,p,c,pt,L,s) {   # SW score of o
   return s }'
 # Identity (2026-12-13, docs/WINDOW_SIZE.md, owner: "make sear compute its own identity"). own (default): 100 x matches /
 # (matches + mismatches) from the BTOP string, gap columns and columns with N left out, printed with 2 decimals; this is
-# what ssearch36 36.3.8g prints, but newer FASTA36 builds count gap columns unless -G is given, which would silently
+# what ssearch36 36.3.8g prints, but newer FASTA36 builds count gap columns unless -XG is given, which would silently
 # change the 65 % filter (counting gaps removed 22 % of the loci of a hedgehog chromosome). ssearch: ssearch36's column.
 SEAR_IDENTITY=${SEAR_IDENTITY:-own}
 [[ "$SEAR_IDENTITY" == own || "$SEAR_IDENTITY" == ssearch ]] || { echo "sear: SEAR_IDENTITY must be own or ssearch (got '$SEAR_IDENTITY')" >&2; exit 1; }
