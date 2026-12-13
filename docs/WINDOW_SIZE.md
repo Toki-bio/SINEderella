@@ -238,6 +238,49 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
   Raw mode is slower: ssearch36 has to write the BTOP string, and awk scores every hit line. Repeated runs are needed
   before this figure can be trusted.
 
+**Cut rules compared, raw score** (owner 2026-12-13: "yes, run the cut rule comparison on the chromosome"; therioserver
+`/home/toki/tmp/sear_cutrules/cutrules.log`, cuts in `cuts.tsv`).
+- **Design:** chromosome NC_080169.1, 8 queries.
+  - Cuts are computed the way sear computes them: same sampling, `tools/shuffle_cut.py`, raw scores from BTOP.
+  - Replicates: 4 file orders (the original plus the block orders 31524, 54321 and 25143 of test 3) at seed 1, and the
+    original order at seeds 2-5.
+  - Rules:
+    - part1_2k (current): the first 2,000 windows of part 1;
+    - spread_2k: 2,000 windows spread over the whole genome;
+    - spread_10k: 10,000 windows spread over the whole genome;
+    - spread_2k_med5: the median of seeds 1-5, per order (4 replicates);
+    - fixedE: the lowest raw score with E <= 1e-10 against 3-kb windows in a 25,000-window library; no shuffled sample.
+  - Loci at each cut are counted by filtering one search run at 46 bits. Null windows and planted copies are counted from
+    the hit files of tests 1 and 2.
+- **Control:** part1_2k on the original order at seed 1 equals sear's own raw cut for 8 of 8 queries.
+- **Results** (bits = raw cut converted with a least-squares fit to the 3-kb calibration, 0.4588 bit per raw unit):
+
+  | rule | cut range over replicates, bits | loci change between lowest and highest cut | sh3k null windows >= median cut |
+  |---|---|---|---|
+  | part1_2k | 2.3-6.0 | e1-1 15.2 %, e1-3 7.6 %, e1-2 4.9 %, e2 queries <= 0.2 % | 26-88 |
+  | spread_2k | 1.8-5.5 | e1-1 9.1 %, e1-2 7.4 %, e1-3 6.4 % | 26-75 |
+  | spread_10k | 1.4-3.7 | e1-1 15.2 %, e1-2 6.4 %, e1-3 3.8 % | 26-88 |
+  | spread_2k_med5 | 0-3.2 | e1-1 14.1 %, e1-3 3.8 % | 26-75 |
+  | fixedE | none (one value, 68.0-69.2) | none | 0-23 |
+
+  - fixedE is much stricter than the fitted cuts. e1-1 keeps 10,299 loci (about 12,400-14,600 with the fitted cuts),
+    e1-2 14,817 (18,600-20,100) and e1-3 11,670 (14,300-15,500). The e2 queries lose about 0.5 %.
+  - Planted recall is the same under every rule: 1,248/1,249 full-length copies at <= 30 % divergence for e1-1 and
+    1,202/1,204 for e2-1. At 30-40 % divergence, 288/360 and 337/393 are found; there the 65 % identity gate decides, not the
+    cut. So this test cannot rank the rules.
+- **Why sampling more does not steady the cut:** `shuffle_cut.py` sets beta = (q95 - q80) / 1.47 and the cut =
+  q80 - 1.5 beta + beta ln(nlib/2). With nlib = 3,184 that is cut = q80 + 3.99 (q95 - q80).
+  - q80 and q95 are single sorted scores, and raw scores are whole numbers. So one unit up in q95 moves the cut 4 units
+    (1.8 bits), and one unit up in q80 moves it 3 down.
+  - All e1-1 cuts are 120.9 plus such steps: 121.9, 123.9, 124.9, 127.9, 128.9.
+  - With 10,000 windows q95 still flips between neighbouring whole numbers, so the range stays (e1-1 3.7 bits).
+  - Bits mode has the same coarseness, in steps of 0.46 bit times 4. This is probably also most of the 2-6 bit moves
+    with file order in test 3.
+- **Conclusion:** none of the sampling rules gives a stable cut, because the spread comes from the estimator (two order
+  statistics, their difference multiplied by 4), not from which windows are sampled. A fixed E cut is stable but
+  discards 15-27 % of the loci of the e1 queries. A smoother estimator (a fit to many quantiles of the top part, or a
+  maximum-likelihood fit) is untested and would change results: owner's decision.
+
 ## Tests 1-3 of the testing plan (chromosome NC_080169.1, 127.4 Mb, main geometry)
 
 Plan: knowlege `methods/exact-repeat-masking/sine_prefilter/agent_report_sear_testing_practices.md`; owner 2026-12-13:
