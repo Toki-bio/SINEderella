@@ -199,6 +199,68 @@ score instead of bits"; `/home/toki/tmp/sear_winsz/rawcut/rawcut.log`, scratch c
   the same in every window. In main this would also fix the 0.1-bit differences of copies in the shorter last window of a
   contig.
 
+## Tests 1-3 of the testing plan (chromosome NC_080169.1, 127.4 Mb, main geometry)
+
+Plan: knowlege `methods/exact-repeat-masking/sine_prefilter/agent_report_sear_testing_practices.md`; owner 2026-12-13:
+"yes, run tests 1-3 on the chromosome". Log: `/home/toki/tmp/sear_tests/t123.log`.
+- **sear used:** branch 6cb69c0 at defaults, identical to main.
+- **Scratch copy for test 1:** an instrumented copy also logs the cut fit and every ssearch36 line. At default settings its
+  output equals main's on the contig (24 of 24 files).
+- **Toy run first:** the same script ran end to end on the 2.3-Mb contig before the chromosome run.
+
+**Test 1, genomes with no real copies.** Windows above the cut are counted from an E <= 100 rerun. The prediction is the
+cut's own Gumbel fit: about 40 windows per query (2 per part x 20 parts). "Accepted" means loci that pass every sear filter.
+
+| genome | windows >= cut, 8 queries pooled | predicted | accepted loci |
+|---|---|---|---|
+| shuffled in 3-kb blocks (control: like the cut's own shuffled windows) | 451 | 318 | 18 |
+| reversed, not complemented | 151,246 | 318 | 231 |
+| shuffled in 20-bp blocks | 101,373 | 318 | 9,673 |
+
+- **Control:** within 1.5x of the prediction pooled, but e2-4 is 133 against 40. The cut does what it was built for on
+  uniformly shuffled sequence.
+- **Reversed genome:** ssearch36 reports hundreds of times more windows above the cut than predicted, but the identity
+  and length filters remove almost all of them: 231 loci remain, about 0.3 % of the 76,000 real loci of the chromosome.
+  - 51 of the 231 lie where a real copy lies (reversed copies).
+  - None is simple sequence: no base at 50 % or more, no homopolymer of 15 bp or longer.
+  - So the cut alone does not hold against sequence of real genomic composition; the filters behind it do.
+- **20-bp shuffle:** this is not a null for SINEs. 9,523 of the 9,673 accepted loci (98 %) sit where a real copy sits,
+  so a copy whose bases are permuted within 20-bp blocks still passes sear's filters (e2-3longA: 5,649 of its 34,488
+  copies). It shows how lenient the identity and length filters are on sequence with the right local composition. Such
+  sequence does not occur in a real genome.
+
+**Test 2, planted copies** (`simulate.py`, seed 1): 1,978 copies of e1-1 and of e2-1 planted into the chromosome,
+substitution divergence 0-40 % plus indels, 20 % of copies 5'-truncated.
+- **Recall of full-length copies:**
+  - e1-1: 100 % up to 25 % divergence, 211/212 at 25-30 %, 162/166 at 30-35 %, 131/199 at 35-40 %.
+  - e2-1: 100 % up to 25 %, 197/198, 184/189, 158/209.
+  - Passes the proposed bar of >= 0.98 up to 15 % divergence, and holds to 30 %.
+- **Misses by filter:** at 35-40 % mostly the 65 % identity rule (e1-1 57, e2-1 39), then the length rule (16, 18), which
+  is how sear is designed. Truncated copies (up to 20 %) lose a few more to the length rule (e2-1 2 of 17 at 5-10 %).
+- **Four misses passed every per-hit filter** (copy56 and copy1647 of e1-1, copy512 and copy1924 of e2-1): the locus
+  sear reports overlaps the planted copy but extends 90-100 bp into the flank, so the 50 % reciprocal-overlap match
+  fails. The cause, possibly a real copy next to the insertion site, was not checked.
+
+**Test 3, piece order.** The chromosome was cut into 5 pieces and written in 4 orders. Order 12345 is the control; it
+agrees with the uncut chromosome at Jaccard 0.998.
+- **Default cut sample (part 1):**
+  - The cut moves by up to 3.6 bits with the order (e1-1 59.0 to 62.6; e2-1 53.3 to 59.0).
+  - e1-1 loci change from 14,098 to 12,188 (13.5 %); e1-3 from 14,280 to 15,447.
+  - Merged loci of all queries: Jaccard 0.992-0.996 against the original order.
+- **Spread sample:** the cut still moves by up to 5.6 bits (e2-3longA 66.4 to 72.0), and e1-1 still changes by 6 % of
+  its loci. Merged loci: Jaccard 0.995-0.998.
+- **So:** the result of a query near its cut depends on the order of the sequences in the genome file. Spreading the
+  sample does not cure it, which agrees with the 10,000-window test above: the fit itself is noisy.
+
+**What tests 1-3 say together:**
+- Copies are found reliably up to about 30 % divergence (test 2).
+- On sequence of real composition the cut lets through far more windows than its fit predicts. The identity and length
+  filters do the real work, and they leave few false loci on a reversed genome (about 0.3 %; test 1).
+- The per-query cut is not reproducible: it changes by 2-6 bits with file order or sample. This moves 5-13 % of the loci
+  of the low-scoring queries (e1-1, e1-3) (test 3). The windows those loci add are far more than the ~40 expected false
+  ones per query (test 1 control), so most of them are real old copies. A cut set higher by sampling chance loses real
+  copies. How the cut should be set is the owner's decision.
+
 ## Window parts in RAM (`SEAR_PARTS_DIR`, commit 6cb69c0)
 
 Asked by the owner on 2026-12-13: "write the RAM option into the branch". The background is in knowlege
