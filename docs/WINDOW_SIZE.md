@@ -503,6 +503,26 @@ therioserver `/home/toki/tmp/sear_idgaps/igtest.log`; scratch copy `sear_ig` wit
 (`C:\work\zooinformatics_course_internal\src\fasta36\src\mshowbest.c` 606, 662) prints nident / lc with gap columns
 counted, unless `-G`. So an ssearch36 update can change what the 65 % identity filter keeps; check this toy after any update.
 
+**sear computes its own identity** (owner 2026-12-13: "yes, make sear compute its own identity"). `SEAR_IDENTITY=own`
+(default) reads the BTOP string (`-m 8CB`) and prints 100 M / (M + X), gap columns and columns with N left out, so the
+65 % filter no longer depends on the ssearch36 build; `SEAR_IDENTITY=ssearch` uses ssearch36's column. ssearch36 36.3.8g
+computes the ratio in single precision (`mshowalign2.c` calc_fpercent_id: `(float)M / (float)T`, then `100 * f`), which
+decides exact ties (101/160 prints 63.13, 99/160 prints 61.87); sear's `fr()` rounds the same way. Checks (therioserver
+`/home/toki/tmp/sear_ownid/oid.sh`, `oid2.sh`, logs beside them):
+
+| check | result |
+|---|---|
+| every hit of part 1 for the 8 queries, own vs ssearch36 column | 0 differences in 247,242 hits (220,875 with gaps) |
+| same with mawk (e1-2, e2-4long) | 0 differences in 64,247 hits |
+| `fr()` against Python float32, every M/T with T up to 600 | identical for 180,900 pairs (gawk and mawk) |
+| N toys (N in windows; N in the query) | 0 differences in 481 and 470 hits |
+| chromosome NC_080169.1, own vs ssearch identity, bits mode | 0 of 24 files differ |
+| same in raw mode | 0 of 24 files differ |
+| `tests/test_sear_identity.sh` (fixed BTOP strings + toy search) | PASS with gawk and mawk; FAIL on the old sear |
+
+Time on the chromosome, one run each at load about 60 of 128: own 409 s, ssearch column 358 s (+51 s, 14 %); raw mode with
+own identity 415 s. The cost is the BTOP output and its parsing; raw mode already paid it.
+
 ## Tests 1-3 of the testing plan (chromosome NC_080169.1, 127.4 Mb, main geometry)
 
 Plan: knowlege `methods/exact-repeat-masking/sine_prefilter/agent_report_sear_testing_practices.md`; owner 2026-12-13:

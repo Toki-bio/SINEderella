@@ -456,7 +456,28 @@ SEAR_RAWFN='function raw(b,   num,tok,n,k,i,j,np,p,c,pt,L,s) {   # SW score of o
     if (L) s -= 12 + 3 * L                                         # a run of matches always ends a gap
   }
   return s }'
-if [[ "$SEAR_CUT_SCORE" == raw ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
+# Identity (2026-12-13, docs/WINDOW_SIZE.md, owner: "make sear compute its own identity"). own (default): 100 x matches /
+# (matches + mismatches) from the BTOP string, gap columns and columns with N left out, printed with 2 decimals; this is
+# what ssearch36 36.3.8g prints, but newer FASTA36 builds count gap columns unless -G is given, which would silently
+# change the 65 % filter (counting gaps removed 22 % of the loci of a hedgehog chromosome). ssearch: ssearch36's column.
+SEAR_IDENTITY=${SEAR_IDENTITY:-own}
+[[ "$SEAR_IDENTITY" == own || "$SEAR_IDENTITY" == ssearch ]] || { echo "sear: SEAR_IDENTITY must be own or ssearch (got '$SEAR_IDENTITY')" >&2; exit 1; }
+# ssearch36 computes it in single precision (mshowalign2.c calc_fpercent_id: f = (float)M / (float)T, then 100 * f), which
+# decides exact ties such as 101/160 = 63.125 (printed 63.13); fr() rounds to the nearest single-precision value the same way.
+SEAR_IDFN='function fr(x,   e, u, q, r, d) {   # round to the nearest single-precision float (ties to even)
+  if (x == 0) return 0
+  e = int(log(x) / log(2)); while (2 ^ e > x) e--; while (2 ^ (e + 1) <= x) e++
+  u = 2 ^ (e - 23); q = x / u; r = int(q); d = q - r
+  if (d > 0.5 || (d == 0.5 && r % 2 == 1)) r++
+  return r * u }
+function ident(b,   t,num,n,i,M,X,np,j,p) {   # identity of one BTOP string, as ssearch36 36.3.8g prints it
+  n = split(b, num, /[^0-9]+/); M = 0
+  for (i = 1; i <= n; i++) M += num[i]
+  t = b; gsub(/[0-9]+/, "", t); np = length(t) / 2
+  if (t !~ /[-Nn]/) X = np
+  else { X = 0; for (j = 0; j < np; j++) { p = substr(t, 2 * j + 1, 2); if (p !~ /[-Nn]/) X++ } }
+  return (M + X > 0 ? sprintf("%.2f", fr(100 * fr(M / (M + X)))) : "0.00") }'
+if [[ "$SEAR_CUT_SCORE" == raw || "$SEAR_IDENTITY" == own ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
 if [[ "$SEAR_CUT_SCORE" == raw ]] && awk '!/^>/ && toupper($0) ~ /N/ {f = 1} END {exit !f}' "$query"; then
   echo "sear: WARNING: query $query contains N; BTOP shows N:N columns as identities, so raw scores count them +5 where ssearch36 counts -1" >&2
 fi
@@ -588,7 +609,7 @@ STOP_NOW=0
 # joined; smaller banks are searched whole as before (same output). The parts, and so the query's cut, are unchanged.
 SEAR_MAX_SEQS=${SEAR_MAX_SEQS:-25000}
 [[ "$SEAR_MAX_SEQS" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_MAX_SEQS must be a positive integer (got '$SEAR_MAX_SEQS')" >&2; exit 1; }
-ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows (8CB with SEAR_CUT_SCORE=raw) on stdout; non-zero if ssearch36 failed on any piece
+ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows (8CB with SEAR_CUT_SCORE=raw or SEAR_IDENTITY=own) on stdout; non-zero if ssearch36 failed on any piece
   local q=$1 b=$2 n d f rc=0
   n=$(awk '/^>/{n++} END{print n+0}' "$b")
   if (( n <= SEAR_MAX_SEQS )); then
@@ -625,10 +646,12 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
     # window length (2026-12-13; SEAR_CUT_SCORE=raw filters on the SW score itself). -E 1e-6 only limits the output;
     # the cut is the query's own (SHUF_CUT above), or E <= 1e-10 when there is none.
     ssearch_bank "$query" "$bank" \
-    | awk -v cut="${SHUF_CUT:-0}" -v sc="$SEAR_CUT_SCORE" -v lo="$RAW_LO" -v hi="$RAW_HI" "$SEAR_RAWFN"' /^[^#]/ && (cut > 0 ? (sc == "raw" ? ($12 + 0 >= hi + 0 ? 1 : ($12 + 0 <= lo + 0 ? 0 : raw($13) >= cut + 0)) : $12 + 0 >= cut) : $11 + 0 <= 1e-10) {
+    | awk -v cut="${SHUF_CUT:-0}" -v sc="$SEAR_CUT_SCORE" -v lo="$RAW_LO" -v hi="$RAW_HI" -v idm="$SEAR_IDENTITY" "$SEAR_RAWFN
+$SEAR_IDFN"' /^[^#]/ && (cut > 0 ? (sc == "raw" ? ($12 + 0 >= hi + 0 ? 1 : ($12 + 0 <= lo + 0 ? 0 : raw($13) >= cut + 0)) : $12 + 0 >= cut) : $11 + 0 <= 1e-10) {
+        id = (idm == "own" ? ident($13) : $3)
         printf($2"\t"$9-1"\t"$10"\t"$10-$9+1"\t");
-        if ($8-$7>0) print $8-$7+1"\t+\t"$3"\t"$12;
-        else print -($8-$7+1)"\t-\t"$3"\t"$12
+        if ($8-$7>0) print $8-$7+1"\t+\t"id"\t"$12;
+        else print -($8-$7+1)"\t-\t"id"\t"$12
       }' \
     | sort -V > _ssearch_sorted_"$round"_"$bank".tmp
 
