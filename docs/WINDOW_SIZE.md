@@ -679,3 +679,11 @@ therioserver at 16 threads, with agreement on all six:
   `-E "1e-6 1e-6"` (337 vs 414 rows on that part). The `-E` cap test above looked at first alignments only. How many
   loci this loses on the whole chromosome is not measured.
 - bits of one alignment: 48.6 against a 2,210-bp sequence, 48.7 against the same padded to 3,000 bp or a 400-bp piece.
+
+**Whole chromosome: `-E "1e-6 1e-6"` changes nothing** (2026-12-13, autonomous follow-up of the second session's F4;
+therioserver `/home/toki/tmp/handoff_check/e2.sh`, log `e2.log`). With one `-E` value ssearch36 reports repeat
+(secondary) alignments only down to e_cut/10 (`doc/fasta36.1` line 203), so sear's `-E 1e-6` means E <= 1e-7 for
+them. sear 5ead22b against the same sear with `-E "1e-6 1e-6"` in both genome-search lines, NC_080169.1, 8 queries,
+16 threads: 0 of 24 output files differ (BED, copies, raw hits: e.g. e2-1 89,655 raw hits in both); 76,006 merged
+loci in both; 368 s vs 379 s. The F4 case was on a 3-Mb piece, where the cut for e1-2 was 43.2 bits; on the whole
+chromosome every cut is 53.3 bits or more. Not measured on a whole genome.
