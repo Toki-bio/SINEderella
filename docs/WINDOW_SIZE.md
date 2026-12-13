@@ -512,7 +512,7 @@ decides exact ties (101/160 prints 63.13, 99/160 prints 61.87); sear's `fr()` ro
 
 | check | result |
 |---|---|
-| every hit of part 1 for the 8 queries, own vs ssearch36 column | 0 differences in 247,242 hits (220,875 with gaps) |
+| every hit of part 1 for the 8 queries, own vs ssearch36 column | 0 differences in 247,242 hits (208,875 with gaps) |
 | same with mawk (e1-2, e2-4long) | 0 differences in 64,247 hits |
 | `fr()` against Python float32, every M/T with T up to 600 | identical for 180,900 pairs (gawk and mawk) |
 | N toys (N in windows; N in the query) | 0 differences in 481 and 470 hits |
