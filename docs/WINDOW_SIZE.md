@@ -474,7 +474,7 @@ therioserver `/home/toki/tmp/sear_idgaps/igtest.log`; scratch copy `sear_ig` wit
   | e2-4long | 17,999 / 14,052 / 3,947 | 0 / 0 |
 
   - Merged over queries: 224 reversed loci with the current rule (0.3 % of the 76,079 real loci), 4 when gaps are counted.
-    The reversed loci sit at 65-75 % identity (215 of 231 per-query loci below 75 %) and near the cut.
+    The reversed loci sit at 65-75 % identity (227 of 231 per-query loci below 75 %).
   - So the current rule (gaps not counted) admits about 0.3 % chance loci, and the 17,056 loci that counting gaps would
     remove are almost all (about 99 %) more than chance matches. [Recommendation, owner's decision] keep the current
     rule, and make sear independent of the ssearch36 build's identity convention.
