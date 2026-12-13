@@ -288,5 +288,17 @@ Test on therioserver contig NW_026647136.1, 8 queries, against main's output (`/
 | RAM folder deleted under kept links (20 dangling links) | parts rebuilt; 24 of 24 identical |
 | folder not writable (`/proc`) | stops, exit 1, with a message |
 
-Not yet measured: the time gained on a whole genome. The agent's estimate is that the split is about 0.3 % of step 1,
-so the gain is in disk use (about 4 GB less for the hedgehog), not in speed.
+**Time on the whole hedgehog genome** (owner 2026-12-13: "measure the RAM time gain on the whole hedgehog genome";
+`/home/toki/tmp/sear_ramtime/ram_time.log`). The test ran 48 threads with one consensus (e1-1), parts on disk (the disk of
+/home/toki/sine_runs) against parts in /dev/shm, modes alternating. It started after my other tests had ended; other
+users kept the load at 60-78 of 128 cores.
+
+| step | disk | RAM |
+|---|---|---|
+| building the 20 parts and the cut (3 rounds) | 17.5, 17.2, 17.0 s | 18.3, 17.1, 17.1 s |
+| one full search with the parts built (2 rounds) | 196.4, 198.6 s | 198.0, 197.6 s |
+
+- **Hits:** identical in all four searches (269,081 each).
+- **The parts:** 3.9 GB, on disk or in /dev/shm; /dev/shm was empty afterwards.
+- **So:** RAM parts save 3.9 GB of disk for the duration of a run and no time. The server has 440 GB of file cache, so the
+  parts written to disk are read from memory anyway.
