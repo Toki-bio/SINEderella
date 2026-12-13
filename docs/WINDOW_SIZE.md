@@ -80,8 +80,9 @@ So the extra-copy gate (`repeat_thresh`) does not limit sear here. The "extra re
 ssearch36 test (2.5-kb windows, no sear cut) are not reproduced by the real sear, and their cause is not established.
 
 **The per-query cut is unstable already in main.** The cut is a Gumbel fit to the best scores of the first 2,000 shuffled
-windows of part 1: cut = mu + beta x ln(windows per part / 2) (`tools/shuffle_cut.py`). For the whole genome, part 1
-covers only the first few Mb.
+windows of part 1: cut = mu + beta x ln(windows per part / 2) (`tools/shuffle_cut.py`). `seqkit split2 -p 20` deals the
+windows to the parts in turn (part 1 = windows 1, 21, 41, ...; checked on a toy), so the 2,000 windows come from the first
+40,000 windows: about the first 80 Mb of the genome with 3-kb windows, about 24 Mb with 1-kb windows.
 
 Recomputed on the same chromosome from parts 1, 5, 10, 15 and 20:
 
@@ -97,11 +98,46 @@ Recomputed on the same chromosome from parts 1, 5, 10, 15 and 20:
 | e2-4long | 58.2 58.7 56.7 56.7 58.7 | 62.0 62.0 64.0 62.0 59.6 |
 
 - **Control:** the part-1 values equal the cuts in sear's own logs.
-- **Spread:** the cut moves by up to about 4 bits with the region the shuffled windows come from (6 bits with 1-kb windows).
+- **Spread:** the cut moves by up to about 4 bits between parts (6 bits with 1-kb windows). On one chromosome every part
+  draws its windows from the same stretch in turn, so this is the sampling noise of the fit to 2,000 maxima, not a
+  difference between regions.
 - **Effect:** a 2-bit change moved e1-2 by 978 of 19,572 loci (5 %).
 
 **Open decision for the owner:** how the cut should be set before the window size can change. For example:
 - compute it from 3-kb shuffled windows whatever the search windows are; or
 - take the shuffled windows from across the whole genome instead of the start of part 1.
 
-Both change results and are his call.
+Both change results and are his call. On 2026-12-13 the owner said "yes, test both". Both are now optional settings
+(commit 01cca88; unset = unchanged): `SEAR_CUT_WIN` / `SEAR_CUT_STEP` set the shuffled windows' size,
+`SEAR_CUT_SAMPLE=spread` takes them evenly from the whole bank, and `SHUFFLE_N` sets how many. The tests (log
+`cut_tests.log`) are running.
+
+## Window parts in RAM (`SEAR_PARTS_DIR`, commit 6cb69c0)
+
+Asked by the owner on 2026-12-13: "write the RAM option into the branch". The background is in knowlege
+`methods/exact-repeat-masking/sine_prefilter/agent_report_sear_no_preprocessing.md`. No way was found to feed ssearch36
+the windows without writing them, and writing them costs about 7 s and 4 GB of disk for the hedgehog.
+
+- **Unset (default):** the 20 parts are written to disk in the run folder, as before.
+- **`SEAR_PARTS_DIR=/dev/shm` (or any folder):**
+  - sear checks that the folder is writable and has room: bank size x `SEAR_WIN`/`SEAR_STEP` x 1.1. If not, it stops
+    with a message.
+  - The parts go to a private `sear_parts.XXXXXX` folder there and are linked into the run folder under the usual
+    names, so every later step reads them unchanged.
+  - The folder is named in `<bank>.2k.ramdir`. It is removed wherever the parts are removed: at the end of sear without
+    `-k`, before a rebuild, and by the cleanup lines of `step1_search_extract.sh`, `SINEderella` and
+    `benchmark_sear.sh`.
+  - If the RAM folder is gone (reboot) while the links remain, the reuse check fails and the parts are rebuilt.
+
+Test on therioserver contig NW_026647136.1, 8 queries, against main's output (`/home/toki/tmp/sear_winsz/ram_test.log`):
+
+| test | result |
+|---|---|
+| defaults | 24 of 24 files identical to main |
+| parts in /dev/shm, normal run | 24 of 24 identical; /dev/shm empty afterwards |
+| parts in /dev/shm with `-k` (as step 1 calls it) | parts built once, reused by 7 queries; 24 of 24 identical; step 1's cleanup line empties /dev/shm |
+| RAM folder deleted under kept links (20 dangling links) | parts rebuilt; 24 of 24 identical |
+| folder not writable (`/proc`) | stops, exit 1, with a message |
+
+Not yet measured: the time gained on a whole genome. The agent's estimate is that the split is about 0.3 % of step 1,
+so the gain is in disk use (about 4 GB less for the hedgehog), not in speed.
