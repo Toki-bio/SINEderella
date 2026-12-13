@@ -4,36 +4,30 @@
 # function (SEAR_RAWFN, cut out of the script) on ssearch36 -m 8CB output and compares it with the scores ssearch36 itself
 # prints in -m 9c (primary and secondary HSPs of every window), then runs sear in both modes on the same toy.
 # Toy: 30 windows of 3 kb, each with copies of a 200-bp element carrying substitutions and indels of 1-6 bp.
-# Needs what sear needs (ssearch36, bedtools, samtools, seqkit, python3).
+# Needs what sear needs (ssearch36, bedtools, samtools, seqkit).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; SEAR=${SEAR:-$(dirname "$HERE")/sear}
 W=${1:-${TMPDIR:-/tmp}/sear_raw_score_toy}; rm -rf "$W"; mkdir -p "$W/run"; cd "$W" || exit 1
-python3 - <<'PY'
-import random
-random.seed(11)
-rnd = lambda n: "".join(random.choice("ACGT") for _ in range(n))
-def mut(s, p, pind):
-    out = []
-    for c in s:
-        r = random.random()
-        if r < pind / 2:                                   # deletion of 1-6 bases (this one and following skipped later)
-            continue
-        if r < pind:                                       # insertion of 1-6 bases
-            out.append(rnd(random.randint(1, 6)))
-        out.append(random.choice("ACGT".replace(c, "")) if random.random() < p else c)
-    return "".join(out)
-e = rnd(200)
-open("q.fa", "w").write(">cons\n%s\n" % e)
-with open("win.fa", "w") as f:
-    for i in range(30):
-        s = rnd(300)
-        for _ in range(3):
-            s += mut(e, random.uniform(0.02, 0.30), random.uniform(0.0, 0.06)) + rnd(random.randint(200, 600))
-        s = (s + rnd(3000))[:3000]
-        f.write(">w%02d\n%s\n" % (i, s))
-open("run/gen.fa", "w").write(">c1\n" + "".join(l.strip() for l in open("win.fa") if not l.startswith(">")) + rnd(3000000) + "\n")   # filler: >= 30 shuffled windows per part, so sear fits a cut
-PY
-RAWFN=$(awk '/^SEAR_RAWFN=\x27/{f=1; sub(/^SEAR_RAWFN=\x27/, "")} f{ if (/return s }\x27$/) { sub(/\x27$/, ""); print; exit } print }' "$SEAR")
+# toy, written in awk (fixed seed; mawk and gawk give different but equally valid toys): 30 windows of 3,000 bp, each with
+# 3 copies of a 200-bp element carrying 2-30 % substitutions and up to 6 % indel events (insertions of 1-6 bases,
+# single-base deletions), then 3 Mb of random filler so that every part has >= 30 shuffled windows and sear fits a cut.
+# All sequence lines are 60 bases (samtools faidx needs equal line lengths); nothing long is built in memory (mawk).
+awk 'function rnd(n,   s, i) { s = ""; for (i = 0; i < n; i++) s = s substr("ACGT", int(rand() * 4) + 1, 1); return s }
+     function mut(x, p, pind,   o, i, c, r, b) { o = ""
+       for (i = 1; i <= length(x); i++) { c = substr(x, i, 1); r = rand()
+         if (r < pind / 2) continue
+         if (r < pind) o = o rnd(1 + int(rand() * 6))
+         if (rand() < p) { do b = substr("ACGT", int(rand() * 4) + 1, 1); while (b == c); c = b }
+         o = o c }
+       return o }
+     BEGIN { srand(11); e = rnd(200); printf ">cons\n%s\n", e > "q.fa"; print ">c1" > "run/gen.fa"
+       for (i = 0; i < 30; i++) { s = rnd(300)
+         for (k = 0; k < 3; k++) s = s mut(e, 0.02 + rand() * 0.28, rand() * 0.06) rnd(200 + int(rand() * 401))
+         s = substr(s rnd(3000), 1, 3000); printf ">w%02d\n%s\n", i, s > "win.fa"
+         for (j = 1; j <= 3000; j += 60) print substr(s, j, 60) > "run/gen.fa" }
+       for (i = 0; i < 50000; i++) print rnd(60) > "run/gen.fa"
+       close("q.fa"); close("win.fa"); close("run/gen.fa") }'
+RAWFN=$(awk '/^SEAR_RAWFN=\047/{f=1; sub(/^SEAR_RAWFN=\047/, "")} f{ if (/return s }\047$/) { sub(/\047$/, ""); print; exit } print }' "$SEAR")
 [[ -n "$RAWFN" ]] || { echo "test_sear_raw_score: FAIL (SEAR_RAWFN not found in $SEAR)"; exit 1; }
 ssearch36 -g -3 -T 2 -Q -n -z 3 -E 10 -b 2000 -w 95 -W 70 -m 8CB q.fa win.fa 3 2> /dev/null \
   | awk -F'\t' "$RAWFN"' !/^#/ && NF >= 13 { print $2, raw($13) }' | sort -k1,1 -k2,2n > btop.txt

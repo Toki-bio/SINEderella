@@ -433,18 +433,21 @@ SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_ST
 # it against ssearch36's own score. The cut is the same Gumbel fit (tools/shuffle_cut.py), done on raw scores.
 SEAR_CUT_SCORE=${SEAR_CUT_SCORE:-bits}
 [[ "$SEAR_CUT_SCORE" == bits || "$SEAR_CUT_SCORE" == raw ]] || { echo "sear: SEAR_CUT_SCORE must be bits or raw (got '$SEAR_CUT_SCORE')" >&2; exit 1; }
-SEAR_RAWFN='function raw(b,   i,n,c,d,s,L,t,pt) { s = 0; n = 0; L = 0; pt = ""
-  for (i = 1; i <= length(b); ) {
-    c = substr(b, i, 1)
-    if (c ~ /[0-9]/) { if (L > 0) { s -= 12 + 3 * L; L = 0 }; pt = ""; n = n * 10 + c; i++; continue }   # run of matches
-    if (n > 0) { s += 5 * n; n = 0 }
-    d = substr(b, i + 1, 1); i += 2
-    t = (c == "-" ? "q" : (d == "-" ? "s" : "m"))                    # gap in the query, gap in the subject, mismatch
-    if (t == "m") { if (L > 0) { s -= 12 + 3 * L; L = 0 }; s -= 4; pt = ""; continue }
-    if (t == pt) L++; else { if (L > 0) s -= 12 + 3 * L; L = 1 }
-    pt = t }
-  if (n > 0) s += 5 * n
-  if (L > 0) s -= 12 + 3 * L
+SEAR_RAWFN='function raw(b,   num,tok,n,k,i,j,np,p,c,pt,L,s) {   # SW score of one BTOP string
+  s = 0
+  n = split(b, num, /[^0-9]+/)                                     # runs of matches
+  for (i = 1; i <= n; i++) s += 5 * num[i]
+  k = split(b, tok, /[0-9]+/)                                      # the pieces between them: pairs of mismatch or gap letters
+  for (i = 1; i <= k; i++) {
+    np = length(tok[i]) / 2; pt = ""; L = 0
+    for (j = 0; j < np; j++) {
+      p = substr(tok[i], 2 * j + 1, 2)
+      c = (substr(p, 1, 1) == "-" ? "q" : (substr(p, 2, 1) == "-" ? "s" : "m"))   # gap in the query, in the subject, mismatch
+      if (c == "m") { if (L) { s -= 12 + 3 * L; L = 0 }; s -= 4; pt = ""; continue }
+      if (c == pt) L++; else { if (L) s -= 12 + 3 * L; L = 1; pt = c }
+    }
+    if (L) s -= 12 + 3 * L                                         # a run of matches always ends a gap
+  }
   return s }'
 if [[ "$SEAR_CUT_SCORE" == raw ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
 WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/${SHUFFLE_N:-2000}"
