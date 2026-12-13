@@ -109,8 +109,34 @@ Recomputed on the same chromosome from parts 1, 5, 10, 15 and 20:
 
 Both change results and are his call. On 2026-12-13 the owner said "yes, test both". Both are now optional settings
 (commit 01cca88; unset = unchanged): `SEAR_CUT_WIN` / `SEAR_CUT_STEP` set the shuffled windows' size,
-`SEAR_CUT_SAMPLE=spread` takes them evenly from the whole bank, and `SHUFFLE_N` sets how many. The tests (log
-`cut_tests.log`) are running.
+`SEAR_CUT_SAMPLE=spread` takes them evenly from the whole bank, and `SHUFFLE_N` sets how many.
+
+Results (`/home/toki/tmp/sear_winsz/cut_tests.log`, branch 01cca88):
+- **Control:** defaults on the contig are identical to main (24 of 24 files).
+- **Chromosome, 1-kb search windows with the cut from 3-kb windows:** the cuts equal main's for all 8 queries. Main's loci
+  kept 76,074 of 76,079; 21 extra.
+- **Chromosome, spread sample, 3-kb windows:** cuts change by up to 2 bits. Main's loci kept 75,918 of 76,079 (99.8 %);
+  the spread run's loci kept by main 75,944 of 75,948.
+- **Chromosome, spread sample, 1-kb windows with the cut from 3-kb windows:** 99.98 % the same loci as the spread run
+  with 3-kb windows.
+- **Whole genome, cut per consensus** (sear `-k -s 1`; the first column is the run's own log, the control):
+
+  | consensus | run log | part 1, 3 kb | spread, 3 kb | spread, 3 kb, 10,000 windows | part 1, 1 kb | spread, cut from 3 kb, 1-kb search |
+  |---|---|---|---|---|---|---|
+  | e1-1 | 69.8 | 69.8 | 69.8 | 69.8 | 69.6 | 69.8 |
+  | e1-2 | 66.2 | 66.2 | 66.2 | 66.2 | 66.4 | 66.2 |
+  | e1-3 | 69.3 | 69.3 | 68.9 | 66.8 | 69.8 | 68.9 |
+  | e2-1 | 63.9 | 63.9 | 63.9 | 67.0 | 67.9 | 63.9 |
+  | e2-3longA | 80.0 | 80.0 | 83.4 | 77.9 | 81.7 | 83.4 |
+  | e2-3longB | 70.1 | 70.1 | 71.0 | 73.5 | 74.5 | 71.0 |
+  | e2-4 | 63.5 | 63.5 | 66.5 | 66.5 | 69.8 | 66.5 |
+  | e2-4long | 68.3 | 68.3 | 71.7 | 68.7 | 69.2 | 71.7 |
+
+- **What this shows:**
+  - Spreading the sample over the genome does not make the cut stable: 2,000 against 10,000 spread windows still
+    differ by 2-3 bits in five of the eight consensuses, and by 5.5 bits in e2-3longA (83.4 against 77.9).
+  - The noise of a fit to the top 20 % of 2,000 maxima is about as large as the effect of where the sample comes from.
+  - The cut from 3-kb windows makes the search-window size and the cut independent (the control columns agree exactly).
 
 ## Window parts in RAM (`SEAR_PARTS_DIR`, commit 6cb69c0)
 
