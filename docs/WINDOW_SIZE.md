@@ -680,13 +680,17 @@ therioserver at 16 threads, with agreement on all six:
   loci this loses on the whole chromosome is not measured.
 - bits of one alignment: 48.6 against a 2,210-bp sequence, 48.7 against the same padded to 3,000 bp or a 400-bp piece.
 
-**Whole chromosome: `-E "1e-6 1e-6"` changes nothing** (2026-12-13, autonomous follow-up of the second session's F4;
+**Whole chromosome: `-E "1e-6 1e-6"` changes nothing with the branch cut, adds 6 loci with main's cut** (2026-12-13, autonomous follow-up of the second session's F4;
 therioserver `/home/toki/tmp/handoff_check/e2.sh`, log `e2.log`). With one `-E` value ssearch36 reports repeat
 (secondary) alignments only down to e_cut/10 (`doc/fasta36.1` line 203), so sear's `-E 1e-6` means E <= 1e-7 for
 them. sear 5ead22b against the same sear with `-E "1e-6 1e-6"` in both genome-search lines, NC_080169.1, 8 queries,
 16 threads: 0 of 24 output files differ (BED, copies, raw hits: e.g. e2-1 89,655 raw hits in both); 76,006 merged
 loci in both; 368 s vs 379 s. The F4 case was on a 3-Mb piece, where the cut for e1-2 was 43.2 bits; on the whole
-chromosome every cut is 53.3 bits or more. Not measured on a whole genome.
+chromosome the branch cuts of e2-1 and e2-4 are 55.3 and 55.0 bits (read from `e2.sh` logs).
+With main's cut (the second session's F8, rerun here: `/home/toki/tmp/handoff_check/f78.sh`): main's sear with
+`-E "1e-6 1e-6"` against main's reference run, whole chromosome: e2-1 (cut 53.3) 56,592 -> 56,602 loci, e2-4 (cut 54.0)
+53,866 -> 53,869, the other 6 queries unchanged; merged loci 76,079 -> 76,083, 6 of them not touching any old locus,
+and all 6 are among the second session's fastsear loci that are not in the reference. Not measured on a whole genome.
 
 **Default changed to `-E "1e-6 1e-6"`** (owner 2026-12-13: "change sear's default if plausible"; commit below). Test on
 the first 3 Mb of NC_080169.1 (therioserver `/home/toki/tmp/handoff_check/e3.sh`), full sear, 8 queries, three settings:
@@ -698,8 +702,8 @@ the first 3 Mb of NC_080169.1 (therioserver `/home/toki/tmp/handoff_check/e3.sh`
 | e1-3 | 45.7 | 574 | 605 | 605 |
 | e2-1, e2-4, e2-4long, e2-3longA, e2-3longB | 48.6-53.2 | same in all three | | |
 
-- `"1e-6 1e-6"` and `"10 10"`: 0 of 24 files differ on the 3-Mb piece. Whole chromosome: `"1e-6 1e-6"` changes none of the
-  24 files (section above), 379 s vs 368 s (one run each).
+- `"1e-6 1e-6"` and `"10 10"`: 0 of 24 files differ on the 3-Mb piece. Whole chromosome with the branch cut: `"1e-6 1e-6"` changes none of the
+  24 files, 379 s vs 368 s (one run each); with main's cut it adds 6 merged loci (section above).
 - So the old default lost 27, 8 and 30 loci of three queries on a 3-Mb input. Inputs smaller than 3 Mb were not tested;
   the first-alignment limit `1e-6` itself was not seen to cut anything at 3 Mb.
 - sear's tests (identity, query_path, raw_n, raw_score) PASS with gawk and mawk.
