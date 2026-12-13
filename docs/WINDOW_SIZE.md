@@ -199,6 +199,45 @@ score instead of bits"; `/home/toki/tmp/sear_winsz/rawcut/rawcut.log`, scratch c
   the same in every window. In main this would also fix the 0.1-bit differences of copies in the shorter last window of a
   contig.
 
+**Raw cut in the branch: `SEAR_CUT_SCORE=raw`** (owner 2026-12-13: "1. Yes. 2. Can it be tested? implement the raw score
+cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log therioserver
+`/home/toki/tmp/sear_raw/rawtest.log`).
+- **How it works:** ssearch36 runs with `-m 8CB` (BTOP added as column 13). The shuffled windows' raw scores are fitted
+  instead of their bits, and hits are filtered on raw score >= cut. The scorer is one awk function (`SEAR_RAWFN` in `sear`),
+  shared by the cut fit and the filter.
+- **Tests:**
+  - Default mode equals main on the contig: 24 of 24 files.
+  - New test `tests/test_sear_raw_score.sh` (toy genome made in awk): 1,050 raw scores from BTOP equal ssearch36's own SW
+    scores (797 of them with gaps), 0 differ. Raw mode finds 102 loci and bits mode 104.
+  - On the chromosome, default mode is identical to main again: 8 of 8 BED files.
+- **Chromosome NC_080169.1, 8 queries, each run fitting its own cut:**
+  - Raw mode finds every main locus (76,079 of 76,079) plus 50 more merged loci.
+  - Of the extra hits, 523 are in e1-1 and 4 in e2-1; the other 6 queries give exactly main's loci.
+  - Cause for e1-1: the bit fit gave 59.0 bits, so a hit needs raw 122 (59.2 bits). The raw fit gave 120.9, so raw 121
+    (58.7 bits) passes. 522 of the 523 extra hits score exactly 58.7. The two fits differ by less than one raw step
+    (0.46 bit) because the bit scores they are fitted on are rounded to 0.1. That is far smaller than the spread of the cut
+    between samples (2-5.5 bits, see test 3).
+  - 3-kb against 1-kb windows (cut fitted on 3-kb shuffled windows in both modes):
+
+    | | lost | extra |
+    |---|---|---|
+    | raw mode, per query | 0-10 | 5-27 |
+    | bits mode, per query | 0-10 | 5-27 |
+    | raw mode, merged loci kept | 76,114 of 76,119 (99.993 %) | |
+    | bits mode, merged loci kept | 76,074 of 76,079 (99.993 %) | |
+
+    With these cuts no query has hits sitting exactly on a bit cut, so both modes give the same small differences. The
+    tie losses shown above (e1-1 at 69.8 bits) need a cut that falls exactly on a printed bit value.
+- **Time (one run each, machine shared with other users):**
+
+  | windows | bits mode | raw mode | raw / bits |
+  |---|---|---|---|
+  | 3 kb | 272 s | 344 s | 1.26 |
+  | 1 kb | 199 s | 277 s | 1.39 |
+
+  Raw mode is slower: ssearch36 has to write the BTOP string, and awk scores every hit line. Repeated runs are needed
+  before this figure can be trusted.
+
 ## Tests 1-3 of the testing plan (chromosome NC_080169.1, 127.4 Mb, main geometry)
 
 Plan: knowlege `methods/exact-repeat-masking/sine_prefilter/agent_report_sear_testing_practices.md`; owner 2026-12-13:
