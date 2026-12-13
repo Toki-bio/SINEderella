@@ -470,13 +470,18 @@ SEAR_IDFN='function fr(x,   e, u, q, r, d) {   # round to the nearest single-pre
   u = 2 ^ (e - 23); q = x / u; r = int(q); d = q - r
   if (d > 0.5 || (d == 0.5 && r % 2 == 1)) r++
   return r * u }
-function ident(b,   t,num,n,i,M,X,np,j,p) {   # identity of one BTOP string, as ssearch36 36.3.8g prints it
-  n = split(b, num, /[^0-9]+/); M = 0
-  for (i = 1; i <= n; i++) M += num[i]
-  t = b; gsub(/[0-9]+/, "", t); np = length(t) / 2
-  if (t !~ /[-Nn]/) X = np
+function ident(b, qs, ss,   t,u,num,n,i,M,X,np,G,j,p,k) {   # identity of one BTOP string, as ssearch36 36.3.8g prints it
+  t = b; gsub(/[0-9]+/, "", t); np = length(t) / 2   # t: the letter pairs (mismatch, gap, N)
+  u = t; G = gsub(/-/, "", u)                         # gap characters; a pair never holds two
+  # matches without splitting the string (a regex split is most of the time in gawk): every column uses one query and one
+  # window base except gap columns, so query span qs + window span ss + G = 2 x (matches + pairs)
+  M = (qs != "" ? (qs + ss + G) / 2 - np : -1)
+  if (M < 0 || M != int(M)) { n = split(b, num, /[^0-9]+/); M = 0; for (i = 1; i <= n; i++) M += num[i] }
+  if (t !~ /[Nn]/) X = np - G
   else { X = 0; for (j = 0; j < np; j++) { p = substr(t, 2 * j + 1, 2); if (p !~ /[-Nn]/) X++ } }
-  return (M + X > 0 ? sprintf("%.2f", fr(100 * fr(M / (M + X)))) : "0.00") }'
+  k = M SUBSEP X   # the value depends on M and X only: compute each pair once
+  if (!(k in _idc)) _idc[k] = (M + X > 0 ? sprintf("%.2f", fr(100 * fr(M / (M + X)))) : "0.00")
+  return _idc[k] }'
 if [[ "$SEAR_CUT_SCORE" == raw || "$SEAR_IDENTITY" == own ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
 if [[ "$SEAR_CUT_SCORE" == raw ]] && awk '!/^>/ && toupper($0) ~ /N/ {f = 1} END {exit !f}' "$query"; then
   echo "sear: WARNING: query $query contains N; BTOP shows N:N columns as identities, so raw scores count them +5 where ssearch36 counts -1" >&2
@@ -648,7 +653,7 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
     ssearch_bank "$query" "$bank" \
     | awk -v cut="${SHUF_CUT:-0}" -v sc="$SEAR_CUT_SCORE" -v lo="$RAW_LO" -v hi="$RAW_HI" -v idm="$SEAR_IDENTITY" "$SEAR_RAWFN
 $SEAR_IDFN"' /^[^#]/ && (cut > 0 ? (sc == "raw" ? ($12 + 0 >= hi + 0 ? 1 : ($12 + 0 <= lo + 0 ? 0 : raw($13) >= cut + 0)) : $12 + 0 >= cut) : $11 + 0 <= 1e-10) {
-        id = (idm == "own" ? ident($13) : $3)
+        id = (idm == "own" ? ident($13, ($8 > $7 ? $8 - $7 : $7 - $8) + 1, ($10 > $9 ? $10 - $9 : $9 - $10) + 1) : $3)
         printf($2"\t"$9-1"\t"$10"\t"$10-$9+1"\t");
         if ($8-$7>0) print $8-$7+1"\t+\t"id"\t"$12;
         else print -($8-$7+1)"\t-\t"id"\t"$12

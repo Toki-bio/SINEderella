@@ -653,3 +653,17 @@ load 48-58 of 128, 3 rounds each:
   measured on the whole chromosome.
 - Rows here are all hits with E <= 1e-6; sear computes identity only for hits above the cut, so this is an upper bound.
 - Identity was the same on every row for gawk and mawk.
+
+**Faster identity function** (owner 2026-12-13: "yes, make the identity function faster"; therioserver
+`/home/toki/tmp/sear_idtime/v2t.sh`, `fast.sh`, logs `fast.log`). `ident()` now takes the query and window spans of the
+hit: matches = (query span + window span + gap characters) / 2 - letter pairs, with no regex split; if that is not a
+whole non-negative number it falls back to summing the BTOP digits; each (matches, mismatches) value is computed once.
+
+| check | result |
+|---|---|
+| 51,970 rows of window part 1 (8 queries), new vs old function | identical, gawk and mawk; span arithmetic equals the BTOP digit sum on all rows |
+| 200,000 random BTOP strings (122,753 with N, 161,315 with gaps) | identical, gawk and mawk |
+| time on part 1, 3 rounds | gawk 2.74 -> 0.87-0.91 s; mawk 0.60 -> 0.20-0.21 s |
+| tests identity (now calls both forms), raw_n, raw_score | PASS with gawk and mawk |
+| chromosome, current vs new sear, two runs each, alternating | 0 of 24 files differ (new1, new2 and cur2 against cur1) |
+| chromosome time, load 59-61 | current 399 and 400 s; new 367 and 368 s |
