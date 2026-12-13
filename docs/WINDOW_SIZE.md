@@ -235,8 +235,20 @@ cut in the branch"; commits bd49490 and 7c6f025; default stays `bits`; log theri
   | 3 kb | 272 s | 344 s | 1.26 |
   | 1 kb | 199 s | 277 s | 1.39 |
 
-  Raw mode is slower: ssearch36 has to write the BTOP string, and awk scores every hit line. Repeated runs are needed
-  before this figure can be trusted.
+  - **Repeated runs** (owner 2026-12-13: "measure raw mode time with repeated runs"; therioserver
+    `/home/toki/tmp/sear_rawtime/rawtime.log`):
+    - Setup: 3 rounds, 8 queries per run, order alternated between rounds, machine load 50-62 throughout.
+    - Control: every repeat gave the same BED files as round 1 (0 of 8 differ in all 12 runs).
+
+    | windows | bits mode, wall s (3 runs) | raw mode, wall s | raw / bits, wall | raw / bits, CPU (user+sys) |
+    |---|---|---|---|---|
+    | 3 kb | 271, 271, 274 | 341, 343, 342 | 1.26 | 1.02 |
+    | 1 kb | 202, 202, 203 | 277, 276, 279 | 1.37 | 1.04 |
+
+    - The extra wall time is the same at both window sizes: 70-75 s per run, about 9 s per query. CPU time grows only
+      2-4 %, so the extra time is single-threaded work, not more ssearch36 work.
+    - The likely place is the awk that scores the BTOP string of every hit line after the threaded search. That is
+      inferred from the timings, not profiled.
 
 **Cut rules compared, raw score** (owner 2026-12-13: "yes, run the cut rule comparison on the chromosome"; therioserver
 `/home/toki/tmp/sear_cutrules/cutrules.log`, cuts in `cuts.tsv`).
