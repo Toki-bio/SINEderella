@@ -731,3 +731,16 @@ Test, therioserver `/home/toki/tmp/stest/run.sh`, first 3 Mb of NC_080169.1, THR
 minimap2 mode (a 1,500-bp query cut from the same region): old and new identical without `-s` and with `-s 5` (only 1
 locus, so this checks that the mode still runs, not the ranking). tests/test_sear_identity, test_sear_raw_score,
 test_sear_raw_n, test_sear_query_path: PASS with the new sear. No caller inside SINEderella uses `-s`.
+
+Second test, by the session reviewing LINE_walker (synthetic 20-Mb genome with planted LINE copies, one 200-bp query,
+files `C:\work\LINE_walker_review\res\q1b\`, `res\q1c\`, scorer `synth\bed_recall.awk`; recount rerun here 2026-12-14):
+planted copies of at least 725 bp found (311 in all; 6 of them copies of one duplicated region):
+
+| run | loci | copies found | duplicated-region copies |
+|---|---|---|---|
+| old sear, `-s 200` ([STOP] at 208 hits, part 8 of 20) | 151 | 144 of 311 | 1 of 6 |
+| new sear, `-s 200` | 200 | 196 of 311 | 6 of 6 |
+| new sear, no `-s` | 334 | 311 of 311 | 6 of 6 |
+
+With N below the number of copies the new `-s` drops the most diverged copies (10-15 % divergence: 42 of 148 kept), as
+a best-N rule should.
