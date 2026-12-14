@@ -200,6 +200,7 @@ for i in "${!SPECIES[@]}"; do
     echo "$ELAPSED" > elapsed.txt
 
     # Clean split files
+    for _r in *.2k.ramdir; do [[ -f "$_r" ]] || continue; _d=$(cat "$_r"); [[ "$_d" == */sear_parts.* && -d "$_d" ]] && rm -rf -- "$_d"; rm -f -- "$_r"; done   # sear parts in RAM (SEAR_PARTS_DIR)
     rm -f *.2k.bnk *.2k.bnk.fai *.2k.part_* *_s.fai 2>/dev/null || true
   ) || {
     echo "  [OLD] ERROR: sear failed for $sp (see $LOGDIR/${sp}_old.log)"

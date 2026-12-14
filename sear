@@ -26,7 +26,11 @@ Options:
                     Minimap2 mode auto-sets N=10 (query <5 kb) or N=5 (≥5 kb)
                     unless an explicit N is given.
   -m, --minus       Enable minus-bank depletion (multi-round per split)
-  -s, --stop [N]    Stop after N total hits (default 1000)
+  -s, --stop [N]    Keep the N loci with the highest bit score (default 1000), after
+                    searching the whole genome; the same in ssearch36 and minimap2 mode
+  --first N         ssearch36 mode only: stop searching after the first part file at
+                    which the loci found so far reach N (all hits of the parts searched,
+                    in part order, not the best N; faster, for a quick look)
   -k, --keep        Keep split files for reuse
   --slop L,R        Override flank sizes for bed/bnk and best-hit flanks
   --force-ssearch   Use ssearch36 even for queries ≥1000 bp (skip minimap2)
@@ -57,6 +61,7 @@ BEST_N_EXPLICIT=0
 DO_MINUS=0
 STOP_EARLY=0
 STOP_N=1000
+FIRST_N=0
 KEEP_FLAG=0
 FORCE_SSEARCH=0
 SLOP_L=""
@@ -98,6 +103,15 @@ while [[ $# -gt 0 ]]; do
       STOP_EARLY=1
       STOP_N="${1#-s}"
       shift 1
+      ;;
+    --first)
+      if [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]]; then
+        FIRST_N="$2"
+        shift 2
+      else
+        echo "--first needs a number" >&2
+        exit 1
+      fi
       ;;
     --keep|-k)
       KEEP_FLAG=1
@@ -362,14 +376,6 @@ if [[ $MINIMAP_MODE -eq 1 ]]; then
     > "$taxname-$qname.bed"
     rm -f "$WORKING_BANK".minimap_merged.tmp
 
-    # Apply -s / --stop limit (keep top N by alignment score)
-    if [[ $STOP_EARLY -eq 1 ]]; then
-      sort -k7,7nr "$taxname-$qname.bed" \
-        | head -n "$STOP_N" \
-        | bedtools sort -i - 2>/dev/null \
-        > "$taxname-$qname.bed.tmp"
-      mv "$taxname-$qname.bed.tmp" "$taxname-$qname.bed"
-    fi
 
     echo "$(wc -l < "$taxname-$qname.bed") merged hits"
   fi
@@ -408,45 +414,197 @@ done
 # Reuse only the splits of THIS bank, unchanged: a stamp (path, size, mtime) is written with them. Until 2026-10-19 any
 # *.2k.part_*.bnk in the directory was reused and searched, also another genome's (GLM audit).
 WB_BASE="$(basename "$WORKING_BANK")"
-WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")")"
-if compgen -G "${WB_BASE}.2k.part_*.bnk" >/dev/null 2>&1 && [[ -f "${WB_BASE}.2k.stamp" && "$(cat "${WB_BASE}.2k.stamp")" == "$WB_STAMP" ]]; then
+# Window geometry (2026-12-13, docs/WINDOW_SIZE.md): SEAR_WIN bp windows every SEAR_STEP bp; defaults = the 3,000 / 2,000
+# used since 2026-10-14, so a run without these variables is unchanged. The geometry is part of the stamp, so splits cut
+# with another geometry are never reused.
+SEAR_WIN=${SEAR_WIN:-3000}; SEAR_STEP=${SEAR_STEP:-2000}
+[[ "$SEAR_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_WIN and SEAR_STEP must be positive integers (got '$SEAR_WIN' '$SEAR_STEP')" >&2; exit 1; }
+(( SEAR_STEP < SEAR_WIN )) || { echo "sear: SEAR_STEP ($SEAR_STEP) must be smaller than SEAR_WIN ($SEAR_WIN)" >&2; exit 1; }
+# the length rule is applied per window: a copy longer than the overlap can lie whole in no window
+if (( len > SEAR_WIN - SEAR_STEP )); then
+  echo "sear: WARNING: query $len bp is longer than the window overlap $((SEAR_WIN - SEAR_STEP)) bp; copies across a window border can be cut or lost" >&2
+fi
+# The per-query cut (below) is fitted on shuffled windows. SEAR_CUT_WIN / SEAR_CUT_STEP (default: the search windows) set
+# their geometry, SEAR_CUT_SAMPLE which windows: spread (default since 2026-12-13; evenly over the whole bank) or part1 (every
+# 20th window from the start of the bank, the rule before). SHUFFLE_N windows are shuffled (default 10,000; was 2,000), and
+# SEAR_CUT_FIT says how the Gumbel curve is fitted to their best scores: ls (default; least squares through the top 20 %)
+# or quantile (through the 80 % and 95 % points, the rule before). Owner 2026-12-13: "yes, implement the least-squares fit
+# on 10,000 spread windows" (docs/WINDOW_SIZE.md: on the hedgehog chromosome the cut's range over 8 replicates fell from
+# 3.75 to 1.66 bits). The cut before 2026-12-13: SEAR_CUT_SAMPLE=part1 SHUFFLE_N=2000 SEAR_CUT_FIT=quantile.
+SEAR_CUT_WIN=${SEAR_CUT_WIN:-$SEAR_WIN}; SEAR_CUT_STEP=${SEAR_CUT_STEP:-$SEAR_STEP}; SEAR_CUT_SAMPLE=${SEAR_CUT_SAMPLE:-spread}
+SEAR_SHUFFLE_N=${SHUFFLE_N:-10000}; SEAR_CUT_FIT=${SEAR_CUT_FIT:-ls}
+[[ "$SEAR_SHUFFLE_N" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SHUFFLE_N must be a positive integer (got '$SEAR_SHUFFLE_N')" >&2; exit 1; }
+[[ "$SEAR_CUT_FIT" == ls || "$SEAR_CUT_FIT" == quantile ]] || { echo "sear: SEAR_CUT_FIT must be ls or quantile (got '$SEAR_CUT_FIT')" >&2; exit 1; }
+[[ "$SEAR_CUT_WIN" =~ ^[1-9][0-9]*$ && "$SEAR_CUT_STEP" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_CUT_WIN and SEAR_CUT_STEP must be positive integers" >&2; exit 1; }
+[[ "$SEAR_CUT_SAMPLE" == part1 || "$SEAR_CUT_SAMPLE" == spread ]] || { echo "sear: SEAR_CUT_SAMPLE must be part1 or spread (got '$SEAR_CUT_SAMPLE')" >&2; exit 1; }
+# Score of the cut (2026-12-13, docs/WINDOW_SIZE.md, owner: raw cut "Yes"). bits (default, as before): the cut and the
+# filter use ssearch36's bit score. raw: both use the Smith-Waterman score. With -z 3 the bit score of the same alignment
+# changes by 0.1 bit with the length of the window (145 = 69.8 bits in a 3,000-bp window, 69.7 in 1,000 bp), so a hit
+# exactly at a bit cut flips with the window length (and in the shorter last window of a contig); the raw score does not.
+# ssearch36 36.3.8g prints no raw score, so it is recomputed from the BTOP column (-m 8CB) with the scores this script
+# gives ssearch36: -n DNA +5/-4, gap open -12 (the default) and extension -3 (-g -3); tests/test_sear_raw_score.sh checks
+# it against ssearch36's own score. The cut is the same Gumbel fit (tools/shuffle_cut.py), done on raw scores.
+SEAR_CUT_SCORE=${SEAR_CUT_SCORE:-bits}
+[[ "$SEAR_CUT_SCORE" == bits || "$SEAR_CUT_SCORE" == raw ]] || { echo "sear: SEAR_CUT_SCORE must be bits or raw (got '$SEAR_CUT_SCORE')" >&2; exit 1; }
+SEAR_RAWFN='function raw(b,   num,tok,n,k,i,j,np,p,c,pt,L,s) {   # SW score of one BTOP string
+  s = 0
+  n = split(b, num, /[^0-9]+/)                                     # runs of matches
+  for (i = 1; i <= n; i++) s += 5 * num[i]
+  k = split(b, tok, /[0-9]+/)                                      # the pieces between them: pairs of mismatch or gap letters
+  for (i = 1; i <= k; i++) {
+    np = length(tok[i]) / 2; pt = ""; L = 0
+    for (j = 0; j < np; j++) {
+      p = substr(tok[i], 2 * j + 1, 2)
+      c = (substr(p, 1, 1) == "-" ? "q" : (substr(p, 2, 1) == "-" ? "s" : "m"))   # gap in the query, in the subject, mismatch
+      if (c == "m") { if (L) { s -= 12 + 3 * L; L = 0 }; s -= (p ~ /[Nn]/ ? 1 : 4); pt = ""; continue }   # ssearch36 scores N against anything -1 (2026-12-13)
+      if (c == pt) L++; else { if (L) s -= 12 + 3 * L; L = 1; pt = c }
+    }
+    if (L) s -= 12 + 3 * L                                         # a run of matches always ends a gap
+  }
+  return s }'
+# Identity (2026-12-13, docs/WINDOW_SIZE.md, owner: "make sear compute its own identity"). own (default): 100 x matches /
+# (matches + mismatches) from the BTOP string, gap columns and columns with N left out, printed with 2 decimals; this is
+# what ssearch36 36.3.8g prints, but newer FASTA36 builds count gap columns unless -XG is given, which would silently
+# change the 65 % filter (counting gaps removed 22 % of the loci of a hedgehog chromosome). ssearch: ssearch36's column.
+SEAR_IDENTITY=${SEAR_IDENTITY:-own}
+[[ "$SEAR_IDENTITY" == own || "$SEAR_IDENTITY" == ssearch ]] || { echo "sear: SEAR_IDENTITY must be own or ssearch (got '$SEAR_IDENTITY')" >&2; exit 1; }
+# ssearch36 computes it in single precision (mshowalign2.c calc_fpercent_id: f = (float)M / (float)T, then 100 * f), which
+# decides exact ties such as 101/160 = 63.125 (printed 63.13); fr() rounds to the nearest single-precision value the same way.
+SEAR_IDFN='function fr(x,   e, u, q, r, d) {   # round to the nearest single-precision float (ties to even)
+  if (x == 0) return 0
+  e = int(log(x) / log(2)); while (2 ^ e > x) e--; while (2 ^ (e + 1) <= x) e++
+  u = 2 ^ (e - 23); q = x / u; r = int(q); d = q - r
+  if (d > 0.5 || (d == 0.5 && r % 2 == 1)) r++
+  return r * u }
+function ident(b, qs, ss,   t,u,num,n,i,M,X,np,G,j,p,k) {   # identity of one BTOP string, as ssearch36 36.3.8g prints it
+  t = b; gsub(/[0-9]+/, "", t); np = length(t) / 2   # t: the letter pairs (mismatch, gap, N)
+  u = t; G = gsub(/-/, "", u)                         # gap characters; a pair never holds two
+  # matches without splitting the string (a regex split is most of the time in gawk): every column uses one query and one
+  # window base except gap columns, so query span qs + window span ss + G = 2 x (matches + pairs)
+  M = (qs != "" ? (qs + ss + G) / 2 - np : -1)
+  if (M < 0 || M != int(M)) { n = split(b, num, /[^0-9]+/); M = 0; for (i = 1; i <= n; i++) M += num[i] }
+  if (t !~ /[Nn]/) X = np - G
+  else { X = 0; for (j = 0; j < np; j++) { p = substr(t, 2 * j + 1, 2); if (p !~ /[-Nn]/) X++ } }
+  k = M SUBSEP X   # the value depends on M and X only: compute each pair once
+  if (!(k in _idc)) _idc[k] = (M + X > 0 ? sprintf("%.2f", fr(100 * fr(M / (M + X)))) : "0.00")
+  return _idc[k] }'
+if [[ "$SEAR_CUT_SCORE" == raw || "$SEAR_IDENTITY" == own ]]; then SEAR_M8=8CB; else SEAR_M8=8C; fi
+if [[ "$SEAR_CUT_SCORE" == raw ]] && awk '!/^>/ && toupper($0) ~ /N/ {f = 1} END {exit !f}' "$query"; then
+  echo "sear: WARNING: query $query contains N; BTOP shows N:N columns as identities, so raw scores count them +5 where ssearch36 counts -1" >&2
+fi
+SEAR_RAW_BAND=${SEAR_RAW_BAND:-3}
+[[ "$SEAR_RAW_BAND" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "sear: SEAR_RAW_BAND must be a number of bits >= 0 (got '$SEAR_RAW_BAND')" >&2; exit 1; }
+WB_STAMP="$(readlink -f "$WORKING_BANK") $(stat -c '%s %Y' "$(readlink -f "$WORKING_BANK")") win=$SEAR_WIN step=$SEAR_STEP cut=$SEAR_CUT_WIN/$SEAR_CUT_STEP/$SEAR_CUT_SAMPLE/$SEAR_SHUFFLE_N"
+# Parts in RAM (2026-12-13, docs/WINDOW_SIZE.md): with SEAR_PARTS_DIR set (e.g. /dev/shm) the parts are written to a private
+# folder there (sear_parts.XXXXXX) and linked into this directory under the usual names, so every later step reads them as
+# before. The folder is named in <bank>.2k.ramdir; wherever parts are removed, that folder goes too (sear_rm_ramdir; the
+# callers step1_search_extract.sh, SINEderella and benchmark_sear.sh do the same). Unset (default): parts on disk, as before.
+SEAR_PARTS_DIR=${SEAR_PARTS_DIR:-}
+sear_rm_ramdir() {   # remove the RAM folder(s) named in *.2k.ramdir files of this directory, and those files
+  local r d
+  for r in *.2k.ramdir; do
+    [[ -f "$r" ]] || continue
+    d=$(cat "$r")
+    [[ "$d" == */sear_parts.* && -d "$d" ]] && rm -rf -- "$d"
+    rm -f -- "$r"
+  done
+}
+_first_part="$(compgen -G "${WB_BASE}.2k.part_*.bnk" 2>/dev/null | awk 'NR==1' || true)"
+# -e follows a link: a part whose RAM folder is gone (reboot, cleanup) is rebuilt, never searched as an empty bank
+if [[ -n "$_first_part" && -e "$_first_part" ]] && [[ -f "${WB_BASE}.2k.stamp" && "$(cat "${WB_BASE}.2k.stamp")" == "$WB_STAMP" ]]; then
   echo "skipping 2k split (reusing the splits of this bank)"
 else
+  sear_rm_ramdir
   rm -f "${WB_BASE}".2k.part_* "${WB_BASE}.2k.stamp"
   # windows of 3,000 bp every 2,000 bp: neighbouring windows share 1,000 bp, so a copy up to 1 kb lies whole in one window (the
   # length filter is applied per window: with 2,500 bp windows copies over 500 bp across a border were lost or cut, audit 2026-10-14)
   # streamed into the 20 parts (2026-10-24): the whole window bank (1.5 x the genome, 3.1 GB for rsi) was written first and
   # stayed on disk for the whole of step 1, read by nothing; the parts are byte-identical (rsi, all 20 compared)
-  rm -rf "${WB_BASE}.2k.split.tmp"; mkdir "${WB_BASE}.2k.split.tmp"
-  seqkit sliding -g -s 2000 -W 3000 "$WORKING_BANK" | seqkit split2 -p 20 -O "${WB_BASE}.2k.split.tmp"
-  for _p in "${WB_BASE}".2k.split.tmp/stdin.part_*; do
-    _n=${_p##*/stdin.part_}; mv "$_p" "${WB_BASE}.2k.part_${_n%.*}.bnk"
+  if [[ -n "$SEAR_PARTS_DIR" ]]; then
+    [[ -d "$SEAR_PARTS_DIR" && -w "$SEAR_PARTS_DIR" ]] || { echo "sear: SEAR_PARTS_DIR '$SEAR_PARTS_DIR' is not a writable directory" >&2; exit 1; }
+    # the parts hold the bank about SEAR_WIN / SEAR_STEP times over; refuse when the folder has less room plus 10 %
+    _need_kb=$(awk -v w="$SEAR_WIN" -v s="$SEAR_STEP" '{n += $2} END{printf "%d", n * w / s * 1.1 / 1024 + 1}' "$WORKING_BANK".fai)
+    _free_kb=$(df -Pk "$SEAR_PARTS_DIR" | awk 'NR==2{print $4}')
+    (( _free_kb > _need_kb )) || { echo "sear: SEAR_PARTS_DIR '$SEAR_PARTS_DIR' has ${_free_kb} kB free, the parts need about ${_need_kb} kB" >&2; exit 1; }
+    _pdir=$(mktemp -d "$SEAR_PARTS_DIR/sear_parts.XXXXXX") || { echo "sear: mktemp in SEAR_PARTS_DIR failed" >&2; exit 1; }
+    echo "$_pdir" > "${WB_BASE}.2k.ramdir"
+    _split="$_pdir/split.tmp"
+  else
+    _pdir=""
+    _split="${WB_BASE}.2k.split.tmp"
+  fi
+  rm -rf "$_split"; mkdir "$_split"
+  seqkit sliding -g -s "$SEAR_STEP" -W "$SEAR_WIN" "$WORKING_BANK" | seqkit split2 -p 20 -O "$_split"
+  for _p in "$_split"/stdin.part_*; do
+    _n=${_p##*/stdin.part_}
+    if [[ -n "$_pdir" ]]; then
+      mv "$_p" "$_pdir/${WB_BASE}.2k.part_${_n%.*}.bnk"; ln -s "$_pdir/${WB_BASE}.2k.part_${_n%.*}.bnk" "${WB_BASE}.2k.part_${_n%.*}.bnk"
+    else
+      mv "$_p" "${WB_BASE}.2k.part_${_n%.*}.bnk"
+    fi
   done
-  rmdir "${WB_BASE}.2k.split.tmp"
+  rmdir "$_split"
   compgen -G "${WB_BASE}.2k.part_*.bnk" > /dev/null || { echo "sear: no window parts were written for $WORKING_BANK" >&2; exit 1; }
   echo "$WB_STAMP" > "${WB_BASE}.2k.stamp"
 fi
 
 # The cut of this query (2026-11-21, docs/REPRODUCIBILITY.md). ssearch36 -z 11 -E 2 gave every query its own threshold from
-# shuffled library sequences, with a seed from the clock. The same is done here with a fixed seed: up to 2,000 windows of the
-# first part are shuffled once per bank (tools/shuffle_cut.py, kept with the parts), the query is searched against them
-# with the same options, and the cut is the bit score that 2 shuffled windows of a part are expected to reach.
+# shuffled library sequences, with a seed from the clock. The same is done here with a fixed seed: up to SHUFFLE_N windows
+# (see SEAR_CUT_SAMPLE above) are shuffled once per bank (tools/shuffle_cut.py, kept with the parts), the query is searched
+# against them with the same options, and the cut is the score that 2 shuffled windows of a part are expected to reach.
 SHUF="${WB_BASE}.2k.part_shuffled.fa"
 SHUF_TOOL="${SINEDERELLA_TOOLS:-$(dirname "$(readlink -f "$0")")/tools}/shuffle_cut.py"
 [[ -f "$SHUF_TOOL" ]] || SHUF_TOOL="$(dirname "$(readlink -f "$0")")/tools/shuffle_cut.py"
 [[ -f "$SHUF_TOOL" ]] || { echo "sear: tools/shuffle_cut.py not found" >&2; exit 1; }
 if [[ ! -s "$SHUF" || ! -s "${SHUF%.fa}.n" ]]; then
-  _first="$(printf '%s\n' "${WB_BASE}".2k.part_*.bnk | head -n 1)"
-  _ns="$(python3 "$SHUF_TOOL" shuffle "$_first" "$SHUF" --max "${SHUFFLE_N:-2000}")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
-  echo "$_ns $(awk '/^>/{n++} END{print n+0}' "$_first")" > "${SHUF%.fa}.n"
+  if [[ "$SEAR_CUT_WIN" == "$SEAR_WIN" && "$SEAR_CUT_STEP" == "$SEAR_STEP" && "$SEAR_CUT_SAMPLE" == part1 ]]; then
+    _first="$(printf '%s\n' "${WB_BASE}".2k.part_*.bnk | head -n 1)"
+    _ns="$(python3 "$SHUF_TOOL" shuffle "$_first" "$SHUF" --max "$SEAR_SHUFFLE_N")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
+    echo "$_ns $(awk '/^>/{n++} END{print n+0}' "$_first")" > "${SHUF%.fa}.n"
+  else
+    # cut windows cut apart from the search windows (docs/WINDOW_SIZE.md): SEAR_CUT_WIN / SEAR_CUT_STEP windows of the bank,
+    # numbered in order. part1 = every 20th window from the first, i.e. the windows seqkit split2 -p 20 puts in part 1
+    # (round-robin), as the default path; spread = windows evenly spaced over the whole bank. Windows per part = total / 20.
+    _tot=$(seqkit sliding -g -s "$SEAR_CUT_STEP" -W "$SEAR_CUT_WIN" "$WORKING_BANK" | awk '/^>/{n++} END{print n+0}')
+    _nmax=$SEAR_SHUFFLE_N
+    if [[ "$SEAR_CUT_SAMPLE" == spread ]]; then _stride=$(( _tot / _nmax > 1 ? _tot / _nmax : 1 )); else _stride=20; fi
+    seqkit sliding -g -s "$SEAR_CUT_STEP" -W "$SEAR_CUT_WIN" "$WORKING_BANK" \
+      | awk -v st="$_stride" -v nmax="$_nmax" '/^>/{i++; keep=((i-1)%st==0 && k<nmax); if(keep) k++} keep' > "${SHUF%.fa}.src.fa"
+    _ns="$(python3 "$SHUF_TOOL" shuffle "${SHUF%.fa}.src.fa" "$SHUF" --max "$_nmax")" || { echo "sear: shuffle_cut.py shuffle failed" >&2; exit 1; }
+    rm -f "${SHUF%.fa}.src.fa"
+    echo "$_ns $(( (_tot + 19) / 20 ))" > "${SHUF%.fa}.n"
+    echo "cut windows: ${SEAR_CUT_WIN} bp every ${SEAR_CUT_STEP} bp, sample $SEAR_CUT_SAMPLE (every ${_stride}th of $_tot)"
+  fi
 fi
 read -r SHUF_NS SHUF_NPART < "${SHUF%.fa}.n"
-ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8 "$query" "$SHUF" 3 \
-  > "_shuffled_$qname.m8" 2> /dev/null || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
-SHUF_CUT="$(python3 "$SHUF_TOOL" cut "_shuffled_$qname.m8" "$SHUF_NS" "$SHUF_NPART" | awk -F'\t' 'NR==1{print $2}')"
+if [[ "$SEAR_CUT_SCORE" == raw ]]; then
+  # the same search with BTOP; column 12 (the score shuffle_cut.py fits) becomes the raw Smith-Waterman score
+  ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8CB "$query" "$SHUF" 3 2> /dev/null \
+    | awk -F'\t' -v rf="_rawfit_$qname.txt" "$SEAR_RAWFN"' !/^#/ && NF >= 13 { r = raw($13); n++; sx += r; sy += $12; sxx += r * r; sxy += r * $12
+        printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, r }
+      END { d = n * sxx - sx * sx; if (n > 1 && d > 0) { a = (n * sxy - sx * sy) / d; printf "%.6f %.6f\n", a, (sy - a * sx) / n > rf } }' \
+    > "_shuffled_$qname.m8" || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
+  SHUF_UNIT="raw SW score"
+else
+  ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -b "=$SHUF_NS" -d 0 -w 95 -W 70 -m 8 "$query" "$SHUF" 3 \
+    > "_shuffled_$qname.m8" 2> /dev/null || { echo "sear: ssearch36 failed on the shuffled windows" >&2; exit 1; }
+  SHUF_UNIT="bits"
+fi
+SHUF_CUT="$(python3 "$SHUF_TOOL" cut "_shuffled_$qname.m8" "$SHUF_NS" "$SHUF_NPART" --fit "$SEAR_CUT_FIT" | awk -F'\t' 'NR==1{print $2}')"
 rm -f "_shuffled_$qname.m8"
+# Raw mode scores the BTOP string only of hits whose bit score lies within SEAR_RAW_BAND bits of the cut (converted to bits
+# by a straight line fitted on the shuffled hits, which carry both scores). Hits above the band pass and hits below it fail
+# without scoring: within one window length bits are a linear function of the SW score, and between window lengths they
+# move by about 0.1 bit (2026-12-13), far less than the band.
+RAW_LO=-1e9; RAW_HI=1e9
+if [[ "$SEAR_CUT_SCORE" == raw && -n "$SHUF_CUT" && -s "_rawfit_$qname.txt" ]]; then
+  # a slope far from the expected 0.459 bit per raw unit (a degenerate fit on few shuffled hits) switches the band off
+  read -r RAW_LO RAW_HI < <(awk -v c="$SHUF_CUT" -v w="$SEAR_RAW_BAND" '$1 > 0.3 && $1 < 0.6 {b = $1 * c + $2; printf "%.2f %.2f\n", b - w, b + w; next} {print "-1e9 1e9"}' "_rawfit_$qname.txt")
+  echo "raw scoring band for $query: bits $RAW_LO to $RAW_HI"
+fi
+rm -f "_rawfit_$qname.txt"
 # fewer than 30 shuffled windows with a score (a tiny bank): no cut of its own, the fixed one (E <= 1e-10) instead
-echo "cut for $query: ${SHUF_CUT:-none (fixed cut E <= 1e-10)} bits ($SHUF_NS shuffled windows, $SHUF_NPART windows per part)"
+echo "cut for $query: ${SHUF_CUT:-none (fixed cut E <= 1e-10)} $SHUF_UNIT ($SHUF_NS shuffled windows, $SHUF_NPART windows per part, fit $SEAR_CUT_FIT)"
 
 : > "$WORKING_BANK".all_hits.txt
 
@@ -462,17 +620,17 @@ STOP_NOW=0
 # joined; smaller banks are searched whole as before (same output). The parts, and so the query's cut, are unchanged.
 SEAR_MAX_SEQS=${SEAR_MAX_SEQS:-25000}
 [[ "$SEAR_MAX_SEQS" =~ ^[1-9][0-9]*$ ]] || { echo "sear: SEAR_MAX_SEQS must be a positive integer (got '$SEAR_MAX_SEQS')" >&2; exit 1; }
-ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows on stdout; non-zero if ssearch36 failed on any piece
+ssearch_bank() {   # ssearch_bank QUERY BANK -> ssearch36 -m 8C rows (8CB with SEAR_CUT_SCORE=raw or SEAR_IDENTITY=own) on stdout; non-zero if ssearch36 failed on any piece
   local q=$1 b=$2 n d f rc=0
   n=$(awk '/^>/{n++} END{print n+0}' "$b")
   if (( n <= SEAR_MAX_SEQS )); then
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$b" 3
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E "1e-6 1e-6" -w 95 -W 70 -m "$SEAR_M8" "$q" "$b" 3
     return
   fi
   d=$(mktemp -d "./_sear_pieces.XXXXXX") || { echo "sear: mktemp failed" >&2; return 1; }
   awk -v m="$SEAR_MAX_SEQS" -v d="$d" '/^>/{if (n % m == 0) {if (f) close(f); f = sprintf("%s/p%06d.fa", d, n / m)} n++} {print > f}' "$b"
   for f in "$d"/p*.fa; do
-    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E 1e-6 -w 95 -W 70 -m 8C "$q" "$f" 3 || rc=$?
+    ssearch36 -g -3 -T "${THREADS:-$(nproc 2>/dev/null || echo 1)}" -Q -n -z 3 -E "1e-6 1e-6" -w 95 -W 70 -m "$SEAR_M8" "$q" "$f" 3 || rc=$?
   done
   rm -rf "$d"
   return $rc
@@ -495,13 +653,20 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
 
     # -z 3 (2026-11-21, docs/REPRODUCIBILITY.md; was -z 11 -E 2): with -z 11 the E-values and bit scores came from
     # shuffles seeded by the clock, so the same search reported other hits and other scores every time. -z 3 uses fixed
-    # parameters: the bit score is a fixed linear function of the Smith-Waterman score. -E 1e-6 only limits the output;
+    # parameters: the bit score is a linear function of the Smith-Waterman score, which moves by about 0.1 bit with the
+    # window length (2026-12-13; SEAR_CUT_SCORE=raw filters on the SW score itself). -E "1e-6 1e-6" only limits the output;
+    # both values are needed: the second (e_cut_r, default E/10) decides repeat (secondary) alignments in a window:
+    # reported only if the window's best alignment has E <= e_cut_r, and only down to the score at E = e_cut_r
+    # (FASTA36 comp_lib9.c). With one value, loci above the cut were missing where the cut is low (3-Mb piece: 27 of 780 e1-1 loci; owner
+    # 2026-12-13, docs/WINDOW_SIZE.md); whole hedgehog chromosome: unchanged with the default cut, +6 loci with main's cut.
     # the cut is the query's own (SHUF_CUT above), or E <= 1e-10 when there is none.
     ssearch_bank "$query" "$bank" \
-    | awk -v cut="${SHUF_CUT:-0}" '/^[^#]/ && (cut > 0 ? $12 + 0 >= cut : $11 + 0 <= 1e-10) {
+    | awk -v cut="${SHUF_CUT:-0}" -v sc="$SEAR_CUT_SCORE" -v lo="$RAW_LO" -v hi="$RAW_HI" -v idm="$SEAR_IDENTITY" "$SEAR_RAWFN
+$SEAR_IDFN"' /^[^#]/ && (cut > 0 ? (sc == "raw" ? ($12 + 0 >= hi + 0 ? 1 : ($12 + 0 <= lo + 0 ? 0 : raw($13) >= cut + 0)) : $12 + 0 >= cut) : $11 + 0 <= 1e-10) {
+        id = (idm == "own" ? ident($13, ($8 > $7 ? $8 - $7 : $7 - $8) + 1, ($10 > $9 ? $10 - $9 : $9 - $10) + 1) : $3)
         printf($2"\t"$9-1"\t"$10"\t"$10-$9+1"\t");
-        if ($8-$7>0) print $8-$7+1"\t+\t"$3"\t"$12;
-        else print -($8-$7+1)"\t-\t"$3"\t"$12
+        if ($8-$7>0) print $8-$7+1"\t+\t"id"\t"$12;
+        else print -($8-$7+1)"\t-\t"id"\t"$12
       }' \
     | sort -V > _ssearch_sorted_"$round"_"$bank".tmp
 
@@ -524,8 +689,8 @@ for bank in "${WB_BASE}".2k.part_*.bnk; do
     cat plus_to_add_"$round"_"$bank".bed >> "$WORKING_BANK".all_hits.txt
 
     HIT_COUNT=$((HIT_COUNT + Pl))
-    if [[ $STOP_EARLY -eq 1 && $HIT_COUNT -ge $STOP_N ]]; then
-      echo "[STOP] Reached $HIT_COUNT hits (limit $STOP_N). Stopping further searches."
+    if [[ $FIRST_N -gt 0 && $HIT_COUNT -ge $FIRST_N ]]; then
+      echo "[STOP] --first: reached $HIT_COUNT hits (limit $FIRST_N) in part order. Stopping further searches."
       STOP_NOW=1
       break
     fi
@@ -642,6 +807,18 @@ if [[ -s "$taxname-$qname.rawhits.tsv" ]]; then
 fi
 
 fi  # end minimap2/ssearch36 mode selection
+
+# -s / --stop N: keep the N loci with the highest bit score (column 7), in both modes, after the whole genome was searched.
+# Until 2026-12-14 the ssearch36 mode stopped after the first part at which the hits reached N (first N in part order, not
+# the best N); that early stop is now --first. awk instead of head: head under pipefail can kill sort with SIGPIPE.
+if [[ $STOP_EARLY -eq 1 && -s "$taxname-$qname.bed" ]]; then
+  sort -k7,7nr "$taxname-$qname.bed" \
+    | awk -v n="$STOP_N" 'NR <= n' \
+    | bedtools sort -i - 2>/dev/null \
+    > "$taxname-$qname.bed.tmp"
+  mv "$taxname-$qname.bed.tmp" "$taxname-$qname.bed"
+  echo "-s $STOP_N: kept $(wc -l < "$taxname-$qname.bed") loci with the highest bit score"
+fi
 
 if [[ $BEST -eq 1 ]]; then
   echo "Creating best hits (top $BEST_N UNIQUE hits by bitscore) + flanks L=$BestSlopL R=$BestSlopR + MAFFT..."
@@ -775,6 +952,7 @@ rm -f *2k.bnk.fai *_s.fai 2>/dev/null || true
 # Split files: keep or remove depending on KeepSplits
 if [[ $MINIMAP_MODE -eq 0 ]]; then
   if [[ $KeepSplits -eq 0 ]]; then
+    sear_rm_ramdir
     rm -f *.2k.bnk *.2k.bnk.fai *.2k.part_* *.2k.part_*.bnk.fai *_s.fai 2>/dev/null || true
     echo "Temporary split files removed"
   else
