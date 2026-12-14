@@ -744,3 +744,33 @@ planted copies of at least 725 bp found (311 in all; 6 of them copies of one dup
 
 With N below the number of copies the new `-s` drops the most diverged copies (10-15 % divergence: 42 of 148 kept), as
 a best-N rule should.
+
+## Faster ssearch36: an exact SIMD pass in sw_walign (2026-12-15, not adopted yet)
+
+Agent report: knowlege `methods/exact-repeat-masking/sine_prefilter/agent_report_sear_realign_cost.md`, patch
+`ssearch36_sw_fwd_simd.diff` beside it (against FASTA36 tag fasta-v36.3.8g, the version in the sinederella conda env).
+Profile (perf, hedgehog part 1): 89-91 % of ssearch36's CPU time is `sw_walign`, a plain scalar query x window pass that
+finds where each reported alignment ends (again on the left and right leftovers when it looks for further alignments);
+the SIMD score scan is 5-7 %, the traceback (`nw_align`, already limited to a box) 3-5 %. The patch replaces that pass with
+an SSE2 16-bit version that returns the same score and the same end cell (checked on every call in a check build).
+Agent: sear on chromosome NC_080169.1, 8 queries, 16 threads: 344.3 s -> 155.6 s (mean of two), 24 of 24 files identical.
+
+Independent check (main session, therioserver `/home/toki/tmp/simd_chk/`): fresh export of the tag, the diff applied with
+`patch -p1`, built with the conda flags plus `-std=gnu17` (`-DSW_FWD_SIMD`), and an unpatched build beside it; inputs
+the agent did not use:
+
+| input | conda binary | own unpatched build | patched build | sear files differing from conda |
+|---|---|---|---|---|
+| hedgehog contig NW_026647136.1 (2.27 Mb) | 27.1 s | 25.7 s | 18.7 s | 0 of 24 (both builds), 3,851 loci |
+| 400 *Galemys* scaffolds (50.9 Mb, 343 below 3 kb) | 137.4 s | 124.9 s | 90.1 s | 0 of 24 (both builds), 3,193 loci |
+
+Raw ssearch36 rows (sorted), Galemys windows, 8 queries, conda vs patched: identical for all 8. Server load 26-43 during the
+check; one run each. The gain is smaller on these small inputs (1.5x) than on the chromosome (2.2x) because sear's fixed
+costs per query (cut-off fit, windows) weigh more. Using it needs a built ssearch36 on PATH; not decided.
+
+## The second session's fastsear against the merged sear (2026-12-14)
+
+therioserver `/home/toki/tmp/fs_cmp/`, chromosome NC_080169.1, 8 queries, 16 threads, fastsear (Toki-bio/sear-speed-handoff
+`work/fastsear.sh`, `work/scan.c`) given exactly sear's cuts: sear 368 s (76,006 loci), fastsear 132 s (76,011 loci);
+75,999 of sear's loci found by fastsear, 76,008 of fastsear's found by sear (80 % coverage rule); per query the counts
+differ by 0 to 5. Server load 18-34 during the runs; one run each.
