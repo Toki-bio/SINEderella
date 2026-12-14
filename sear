@@ -26,7 +26,11 @@ Options:
                     Minimap2 mode auto-sets N=10 (query <5 kb) or N=5 (≥5 kb)
                     unless an explicit N is given.
   -m, --minus       Enable minus-bank depletion (multi-round per split)
-  -s, --stop [N]    Stop after N total hits (default 1000)
+  -s, --stop [N]    Keep the N loci with the highest bit score (default 1000), after
+                    searching the whole genome; the same in ssearch36 and minimap2 mode
+  --first N         ssearch36 mode only: stop searching after the first part file at
+                    which the loci found so far reach N (all hits of the parts searched,
+                    in part order, not the best N; faster, for a quick look)
   -k, --keep        Keep split files for reuse
   --slop L,R        Override flank sizes for bed/bnk and best-hit flanks
   --force-ssearch   Use ssearch36 even for queries ≥1000 bp (skip minimap2)
@@ -57,6 +61,7 @@ BEST_N_EXPLICIT=0
 DO_MINUS=0
 STOP_EARLY=0
 STOP_N=1000
+FIRST_N=0
 KEEP_FLAG=0
 FORCE_SSEARCH=0
 SLOP_L=""
@@ -98,6 +103,15 @@ while [[ $# -gt 0 ]]; do
       STOP_EARLY=1
       STOP_N="${1#-s}"
       shift 1
+      ;;
+    --first)
+      if [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]]; then
+        FIRST_N="$2"
+        shift 2
+      else
+        echo "--first needs a number" >&2
+        exit 1
+      fi
       ;;
     --keep|-k)
       KEEP_FLAG=1
@@ -362,14 +376,6 @@ if [[ $MINIMAP_MODE -eq 1 ]]; then
     > "$taxname-$qname.bed"
     rm -f "$WORKING_BANK".minimap_merged.tmp
 
-    # Apply -s / --stop limit (keep top N by alignment score)
-    if [[ $STOP_EARLY -eq 1 ]]; then
-      sort -k7,7nr "$taxname-$qname.bed" \
-        | head -n "$STOP_N" \
-        | bedtools sort -i - 2>/dev/null \
-        > "$taxname-$qname.bed.tmp"
-      mv "$taxname-$qname.bed.tmp" "$taxname-$qname.bed"
-    fi
 
     echo "$(wc -l < "$taxname-$qname.bed") merged hits"
   fi
@@ -683,8 +689,8 @@ $SEAR_IDFN"' /^[^#]/ && (cut > 0 ? (sc == "raw" ? ($12 + 0 >= hi + 0 ? 1 : ($12 
     cat plus_to_add_"$round"_"$bank".bed >> "$WORKING_BANK".all_hits.txt
 
     HIT_COUNT=$((HIT_COUNT + Pl))
-    if [[ $STOP_EARLY -eq 1 && $HIT_COUNT -ge $STOP_N ]]; then
-      echo "[STOP] Reached $HIT_COUNT hits (limit $STOP_N). Stopping further searches."
+    if [[ $FIRST_N -gt 0 && $HIT_COUNT -ge $FIRST_N ]]; then
+      echo "[STOP] --first: reached $HIT_COUNT hits (limit $FIRST_N) in part order. Stopping further searches."
       STOP_NOW=1
       break
     fi
@@ -801,6 +807,18 @@ if [[ -s "$taxname-$qname.rawhits.tsv" ]]; then
 fi
 
 fi  # end minimap2/ssearch36 mode selection
+
+# -s / --stop N: keep the N loci with the highest bit score (column 7), in both modes, after the whole genome was searched.
+# Until 2026-12-14 the ssearch36 mode stopped after the first part at which the hits reached N (first N in part order, not
+# the best N); that early stop is now --first. awk instead of head: head under pipefail can kill sort with SIGPIPE.
+if [[ $STOP_EARLY -eq 1 && -s "$taxname-$qname.bed" ]]; then
+  sort -k7,7nr "$taxname-$qname.bed" \
+    | awk -v n="$STOP_N" 'NR <= n' \
+    | bedtools sort -i - 2>/dev/null \
+    > "$taxname-$qname.bed.tmp"
+  mv "$taxname-$qname.bed.tmp" "$taxname-$qname.bed"
+  echo "-s $STOP_N: kept $(wc -l < "$taxname-$qname.bed") loci with the highest bit score"
+fi
 
 if [[ $BEST -eq 1 ]]; then
   echo "Creating best hits (top $BEST_N UNIQUE hits by bitscore) + flanks L=$BestSlopL R=$BestSlopR + MAFFT..."

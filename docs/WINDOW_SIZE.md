@@ -709,3 +709,25 @@ the first 3 Mb of NC_080169.1 (therioserver `/home/toki/tmp/handoff_check/e3.sh`
 - So the old default lost 27, 8 and 30 loci of three queries on a 3-Mb input. Inputs smaller than 3 Mb were not tested;
   the first-alignment limit `1e-6` itself was not seen to cut anything at 3 Mb.
 - sear's tests (identity, query_path, raw_n, raw_score) PASS with gawk and mawk.
+
+## Option -s: the N best loci in both modes (2026-12-14, owner's decision)
+
+Found by the session reviewing LINE_walker (which calls `sear -s 200`): in ssearch36 mode `-s N` stopped after the first
+part file at which the hits reached N and returned every hit of the parts searched so far, in part order, not the best N;
+in minimap2 mode it kept the N loci with the highest score. The owner chose one meaning: `-s N` now keeps the N loci with
+the highest bit score after the whole genome is searched, in both modes (one block after the mode selection). The old
+early stop is kept as `--first N` (ssearch36 mode only). The `head` in that block was replaced by awk (pipefail).
+
+Test, therioserver `/home/toki/tmp/stest/run.sh`, first 3 Mb of NC_080169.1, THREADS=16, old sear = 6f8568b:
+
+| check | e1-1 | e2-3longB |
+|---|---|---|
+| loci without `-s`, old / new | 780 / 780, files identical | 381 / 381, files identical |
+| old `-s 100` | 117 loci ([STOP] at 146 hits) | 85 loci ([STOP] at 109 hits) |
+| old `-s 100` = best 100 of the unlimited run? | no | no |
+| new `-s 100` = best 100 of the unlimited run (sort by column 7)? | yes, 100 loci | yes, 100 loci |
+| new `--first 100` = old `-s 100`? | yes | yes |
+
+minimap2 mode (a 1,500-bp query cut from the same region): old and new identical without `-s` and with `-s 5` (only 1
+locus, so this checks that the mode still runs, not the ranking). tests/test_sear_identity, test_sear_raw_score,
+test_sear_raw_n, test_sear_query_path: PASS with the new sear. No caller inside SINEderella uses `-s`.
