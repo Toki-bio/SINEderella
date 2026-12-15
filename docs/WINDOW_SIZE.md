@@ -811,3 +811,24 @@ Installed copies (owner's "yes", 2026-12-15): KIT `/data/V/toki/bin/sear` -> `/d
 `repos/sear2k/sear`, kept as `bin/sear.pre-20261215`; whole clone before the update: `repos/SINEderella.pre-20261215`, 0ebbaff).
 DRAGEN (Biotech2024) `/staging/tmp/SINEderella/sear` -> `/staging/tmp/SINEderella_main/sear` (old file `sear.pre-20261215` beside
 it); `/usr/bin/sear` (root, 2026-02-14) untouched, no longer first on PATH. Monsoon: to do, needs the VPN.
+
+## fastsear as a replacement for sear's search: thorough test, not adopted (2026-12-15)
+
+Owner: "for faster option it needs more thorough testing". fastsear (second session: C scan, then ssearch36 on short regions) got sear's
+current cut step; both used the patched ssearch36. Limits set before the runs: cuts identical; planted classes within 1 %; at most
+0.01 % of sear's loci missed; at least 1.5x faster on chromosome and whole genome; at most 64 GB RAM. Scripts and log: private
+repo sear-speed-handoff, `main_session/evidence/fastsear_thorough_2026-12-15/`.
+
+| input (8 hedgehog queries) | sear | fastsear | sear loci | missed by fastsear | extra |
+|---|---|---|---|---|---|
+| 5 planted genomes, 6,600 copies in 29 classes | 26 s each | 14 s each | - | 0 copies | 0 copies |
+| 10,620 *Galemys* scaffolds, 180 Mb, 16 threads | 61 s | 32 s | 7,006 | 6 (0.086 %) | 1 |
+| chromosome NC_080169.1, 16 threads, 3 runs each | 120 s | 81 s (1.48x) | 221,807 | 44 (0.020 %) | 29 |
+| whole genome, 32 threads, 1 run | 1,692 s | 1,029 s (1.64x) | 5,238,860 | 3,562 (0.068 %) | 936 |
+
+Failed: missed loci on all three real inputs, speed on the chromosome. Passed: cuts, planted classes, whole-genome speed, RAM (scan 6.3 GB).
+Missed on the whole genome: 2,478 are e1-1 loci with one and the same score, 67.9 bits, just above the cut 67.8 (cause in fastsear
+not traced). 968 lie 5 bits or more above the cut; the scan has a run at every locus without any overlap in fastsear's output (3,125
+of 3,125), so the scan sees them and the later alignment step differs. The four traced lie where two copies stand side by side: sear joins
+them into one locus, in two cases only because its window ends inside the second copy; fastsear keeps them apart, and each alone
+can fail the 0.8 length rule. Which answer is better was not decided. fastsear also does not write sear's .bnk and rawhits files.
