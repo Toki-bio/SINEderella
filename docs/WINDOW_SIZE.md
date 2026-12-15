@@ -835,6 +835,10 @@ can fail the 0.8 length rule. Which answer is better was not decided. fastsear a
 
 ## Two side-by-side copies reported as one locus (measured 2026-12-15, unfinished: alignments still to be made)
 
+Rule: two SINE copies take two lines in the `sear` result. They take one line only when their hits for the same query overlap or touch;
+this section counts that exception. The same pair can take one line for one query and two for another (NC_080169.1:121,564,878-121,565,399:
+one line with e2-3longA, two with e2-1 and with e2-4). SINEderella then merges the hits of all queries (`merged_hits.bed`): there this pair is one line.
+
 Question (owner, "yes"): how often does `sear` join two neighbouring copies into one locus? `sear` e450a22, default settings,
 hedgehog chromosome NC_080169.1 (127.35 Mb), 8 queries. Work folder `therioserver:/home/toki/tmp/sbs/` (scripts `run.sh`,
 `pairs2.sh`, `fl.sh`; result table `chr/all2.tsv`). Nothing in `sear` was changed.
