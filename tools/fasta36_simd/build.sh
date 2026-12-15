@@ -13,7 +13,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TAG=fasta-v36.3.8g
-CF="-march=nocona -mtune=haswell -ftree-vectorize -fPIC -fstack-protector-strong -fno-plt -O2 -ffunction-sections -pipe -std=gnu17"
+CF="-march=nocona -mtune=haswell -ftree-vectorize -fPIC -fstack-protector-strong -fno-plt -O2 -ffunction-sections -pipe"
+# the source needs C17 or older (gcc 15 defaults to C23); gcc before 8 does not know gnu17, its default (gnu11) is fine
+if echo 'int x;' | gcc -std=gnu17 -x c -c -o /dev/null - 2> /dev/null; then CF="$CF -std=gnu17"; fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/fasta36_simd.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 

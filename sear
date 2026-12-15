@@ -417,6 +417,14 @@ for b in "$SSEARCH" seqkit; do
     exit 1
   fi
 done
+# Some ssearch36 builds give useless scores with -z 3 (36.3.8e of 2016, conda env on DRAGEN: bit score "inf" and E = 0 for
+# every row), and sear then reported 0 loci without an error (2026-12-15). One 60-bp sequence searched against itself must
+# give a row with a BTOP column and a normal number as its bit score.
+_ssc=$(mktemp) || { echo "sear: mktemp failed" >&2; exit 1; }
+printf '>c\nGATTACAGCCTGAATCGTTAGCCATGCAAGTCTTGACCGTATCGGATTCCAAGTGCTACG\n' > "$_ssc"
+_ssn=$("$SSEARCH" -g -3 -T 1 -Q -n -z 3 -E "10 10" -m 8CB "$_ssc" "$_ssc" 3 2> /dev/null < /dev/null | awk -F'\t' '!/^#/ && NF >= 13 && $12 ~ /^[0-9.]+(e[+]?[0-9]+)?$/ && $12 + 0 > 0 {n++} END{print n + 0}' || true)
+rm -f "$_ssc"
+[[ "${_ssn:-0}" -gt 0 ]] || { echo "sear: $SSEARCH does not give usable bit scores with -z 3 -m 8CB; use FASTA36 36.3.8g or newer, or build one with tools/fasta36_simd/build.sh" >&2; exit 1; }
 
 # --- Split creation/reuse (directory-local) ---
 # Create splits only once per working directory (reused across queries in Step1)
