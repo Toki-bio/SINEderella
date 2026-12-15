@@ -832,3 +832,28 @@ not traced). 968 lie 5 bits or more above the cut; the scan has a run at every l
 of 3,125), so the scan sees them and the later alignment step differs. The four traced lie where two copies stand side by side: sear joins
 them into one locus, in two cases only because its window ends inside the second copy; fastsear keeps them apart, and each alone
 can fail the 0.8 length rule. Which answer is better was not decided. fastsear also does not write sear's .bnk and rawhits files.
+
+## Two side-by-side copies reported as one locus (measured 2026-12-15, unfinished: alignments still to be made)
+
+Question (owner, "yes"): how often does `sear` join two neighbouring copies into one locus? `sear` e450a22, default settings,
+hedgehog chromosome NC_080169.1 (127.35 Mb), 8 queries. Work folder `therioserver:/home/toki/tmp/sbs/` (scripts `run.sh`,
+`pairs2.sh`, `fl.sh`; result table `chr/all2.tsv`). Nothing in `sear` was changed.
+
+Method: every locus at least 30 bp longer than its query is realigned to the query with one query length added on each side.
+A locus counts as joined when two alignments on the same strand cover separate genome stretches, share at least half of the
+query, and each overlaps the locus by at least 30 bp.
+
+- Control, planted genome: all 27 loci that hold two planted copies were flagged; no locus with one copy was (including
+  copies with 30- and 100-bp insertions). Pairs planted 20 and 200 bp apart were never joined.
+- Chromosome: 448 of 221,807 loci (0.20 %, summed over the 8 queries; one place can be found by several queries; 409 distinct
+  places). In 149 (0.07 %) both copies pass the length, identity and score limits alone, so one copy is lost from the count. In 285
+  only one passes, in 14 neither does: there the number of copies is not reduced, but the locus boundaries are too wide.
+- Most affected: e2-3longB 67 of 11,553 (0.58 %), e2-3longA 173 of 34,492 (0.50 %), e2-4long 70 of 17,999 (0.39 %); least: e2-4 32 of
+  53,858 (0.06 %).
+- Cause: in 422 of 448 the two alignments touch exactly, and `bedtools merge` joins touching intervals. In the other 26 there is a
+  gap of up to 104 bp. In the 8 of these looked at, either a third, shorter alignment fills the gap, or one of the two overlapping
+  windows ends an alignment at a different point.
+- Neighbours 0-10 bp apart on the same strand that stay two loci: 1,106, so joining is the rarer outcome.
+
+Still to do: keep only cases whose two outer 150-bp flanks have no other match in the genome (`fl.sh`, result `good.tsv`), then
+align joined pairs (J), joined pairs with one partial copy (P) and neighbours kept apart (S), and show them to the owner.
