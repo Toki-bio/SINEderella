@@ -855,5 +855,8 @@ query, and each overlaps the locus by at least 30 bp.
   windows ends an alignment at a different point.
 - Neighbours 0-10 bp apart on the same strand that stay two loci: 1,106, so joining is the rarer outcome.
 
-Still to do: keep only cases whose two outer 150-bp flanks have no other match in the genome (`fl.sh`, result `good.tsv`), then
-align joined pairs (J), joined pairs with one partial copy (P) and neighbours kept apart (S), and show them to the owner.
+Alignments (2026-12-15): of the 416 joined loci that could be tested, 20 have both outer 150-bp flanks without any other match in the
+genome. The e2-3longA cases (7 joined pairs, 5 joined with one partial copy, 12 pairs kept apart) are in
+https://github.com/Toki-bio/Tal/blob/main/eri/alignments/eeu_NC080169_e2-3longA_side_by_side.aln.fa . In all 7 joined pairs the second copy
+starts directly after the A-rich tail of the first, with no other sequence between, and the cut point varies: separate insertions.
+Whether `sear` should split such loci is the owner's decision; it would change results.
