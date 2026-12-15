@@ -837,7 +837,7 @@ can fail the 0.8 length rule. Which answer is better was not decided. fastsear a
 
 Rule: two SINE copies take two lines in the `sear` result. They take one line only when their hits for the same query overlap or touch;
 this section counts that exception. The same pair can take one line for one query and two for another (NC_080169.1:121,564,878-121,565,399:
-one line with e2-3longA, two with e2-1 and with e2-4). SINEderella then merges the hits of all queries (`merged_hits.bed`): there this pair is one line.
+one line with e2-3longA, two with e2-1 and with e2-4). SINEderella then merges the hits of all queries (`merged_hits.bed`): there this one checked pair is one line.
 
 Question (owner, "yes"): how often does `sear` join two neighbouring copies into one locus? `sear` e450a22, default settings,
 hedgehog chromosome NC_080169.1 (127.35 Mb), 8 queries. Work folder `therioserver:/home/toki/tmp/sbs/` (scripts `run.sh`,
@@ -863,4 +863,5 @@ Alignments (2026-12-15): of the 416 joined loci that could be tested, 20 have bo
 genome. The e2-3longA cases (7 joined pairs, 5 joined with one partial copy, 12 pairs kept apart) are in
 https://github.com/Toki-bio/Tal/blob/main/eri/alignments/eeu_NC080169_e2-3longA_side_by_side.aln.fa . In all 7 joined pairs the second copy
 starts directly after the A-rich tail of the first, with no other sequence between, and the cut point varies: separate insertions.
-`sear` was left unchanged (2026-12-15): the effect is 0.2 % of loci, and SINEderella joins such a pair anyway when it merges all queries.
+`sear` was left unchanged (2026-12-15): the effect is 0.2 % of loci. In the one pair checked in run bank11c, SINEderella also joined the two
+copies when it merged all queries; how often that happens was not measured.
