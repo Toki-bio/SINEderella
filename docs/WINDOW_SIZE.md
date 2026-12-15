@@ -800,3 +800,14 @@ bits), so the test does not reach the cut region. sear before the `-E "1e-6 1e-6
 table, because that change matters only for second copies scoring between the cut and E = 1e-7; for a full-length copy of a
 260-bp query that passes sear's identity rule I could not make one score that low. That region still needs its own test,
 e.g. with short queries.
+
+## ssearch36 that gives no usable scores: sear now stops (2026-12-15)
+
+With ssearch36 36.3.8e (2016; DRAGEN conda env `/staging/conda/envs/bioinfo`) and `-z 3` every row has bit score `inf` and E = 0,
+whatever `-E` is; sear then reported 0 loci without an error (found by `tests/test_sear_recall.sh`). Since e450a22 sear searches
+one 60-bp sequence against itself at the start and exits 1 unless the bit score is a normal number. Tested: 36.3.8e stops;
+36.3.8g (patched) and 36.3.8h (KIT) pass the recall test with identical loci. `build.sh` now also builds with gcc 7.
+Installed copies (owner's "yes", 2026-12-15): KIT `/data/V/toki/bin/sear` -> `/data/V/toki/repos/SINEderella/sear` (was
+`repos/sear2k/sear`, kept as `bin/sear.pre-20261215`; whole clone before the update: `repos/SINEderella.pre-20261215`, 0ebbaff).
+DRAGEN (Biotech2024) `/staging/tmp/SINEderella/sear` -> `/staging/tmp/SINEderella_main/sear` (old file `sear.pre-20261215` beside
+it); `/usr/bin/sear` (root, 2026-02-14) untouched, no longer first on PATH. Monsoon: to do, needs the VPN.
