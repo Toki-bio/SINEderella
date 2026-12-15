@@ -745,7 +745,7 @@ planted copies of at least 725 bp found (311 in all; 6 of them copies of one dup
 With N below the number of copies the new `-s` drops the most diverged copies (10-15 % divergence: 42 of 148 kept), as
 a best-N rule should.
 
-## Faster ssearch36: an exact SIMD pass in sw_walign (2026-12-15, not adopted yet)
+## Faster ssearch36: an exact SIMD pass in sw_walign (2026-12-15, adopted on the owner's "yes")
 
 Agent report: knowlege `methods/exact-repeat-masking/sine_prefilter/agent_report_sear_realign_cost.md`, patch
 `ssearch36_sw_fwd_simd.diff` beside it (against FASTA36 tag fasta-v36.3.8g, the version in the sinederella conda env).
@@ -766,7 +766,16 @@ the agent did not use:
 
 Raw ssearch36 rows (sorted), Galemys windows, 8 queries, conda vs patched: identical for all 8. Server load 26-43 during the
 check; one run each. The gain is smaller on these small inputs (1.5x) than on the chromosome (2.2x) because sear's fixed
-costs per query (cut-off fit, windows) weigh more. Using it needs a built ssearch36 on PATH; not decided.
+costs per query (cut-off fit, windows) weigh more.
+
+Adopted (owner 2026-12-15): the patch is `tools/fasta36_simd/sw_fwd_simd.diff`; `bash tools/fasta36_simd/build.sh` builds
+the patched and an unpatched ssearch36 from tag fasta-v36.3.8g and installs `tools/fasta36_simd/bin/ssearch36` (git-ignored)
+only if both give identical sorted rows on a planted-copy toy. sear uses `SEAR_SSEARCH` if set, else that binary if built,
+else `ssearch36` on PATH, and prints which (`ssearch36: ...`). Test of the repository files (therioserver
+`/home/toki/tmp/simd_adopt/`): build 16 s, self-check 889 identical rows; sear on NW_026647136.1, 8 queries, 16 threads:
+patched picked up automatically 19 s, `SEAR_SSEARCH`=conda 28 s, 0 of 24 files differ (3,851 loci), and the conda run is
+identical to the 14 Dec one; with the binary moved away sear falls back to PATH (bed identical); test_sear_identity,
+raw_n, raw_score, query_path PASS with the patched binary.
 
 ## The second session's fastsear against the merged sear (2026-12-14)
 

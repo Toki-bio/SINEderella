@@ -39,3 +39,6 @@ secrets.*
 # container images; the commit file an image build writes
 *.sif
 PIPELINE_COMMIT
+
+# patched ssearch36 built by tools/fasta36_simd/build.sh
+tools/fasta36_simd/bin/

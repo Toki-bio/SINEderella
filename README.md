@@ -75,6 +75,7 @@ did not re-test these.
 ## Dependencies
 
 - `ssearch36` (FASTA36 package)
+  (optional for `sear`: `bash tools/fasta36_simd/build.sh` builds a patched ssearch36 with identical output that makes `sear` about 2x faster; see tools/fasta36_simd/README.md)
 - `mafft`
 - `bedtools`
 - `samtools`

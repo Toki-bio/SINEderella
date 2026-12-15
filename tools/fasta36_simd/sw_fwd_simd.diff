@@ -1,0 +1,170 @@
+--- fasta36-36.3.8g/src/wm_align.c
++++ fasta36-36.3.8g-swfwd/src/wm_align.c
+@@ -17,6 +17,10 @@
+ NW_ALIGN(int IW, const unsigned char *B,
+ 	 int M, int N,
+ 	 int **W, int G, int H, int *S, int *NC);
++#if defined(SW_FWD_SIMD) || defined(SW_FWD_CHECK)
++#include "sw_fwd_simd.c"
++static long swfwd_ok = 0;
++#endif
+ 
+ static int
+ CHECK_SCORE(int IW, const unsigned char *B,
+@@ -51,6 +55,10 @@
+ 
+    qr = q + r;
+ 
++#ifdef SW_FWD_SIMD
++   score = sw_fwd_simd(pam2p, n0, aa1, q, r, &I, &J);
++   if (score >= 0) goto fwd_done;
++#endif
+    /* initialize 0th row */
+    for (ssj=ss; ssj<ss+n0; ssj++) {
+      ssj->H = 0;
+@@ -88,6 +96,15 @@
+      i++;
+      aa1p++;
+    }				/* done with forward pass */
++#ifdef SW_FWD_CHECK
++   { int cI, cJ, cs = sw_fwd_simd(pam2p, n0, aa1, q, r, &cI, &cJ); long nok;
++     if (cs < 0) fprintf(stderr, "SWFWD_FALLBACK n0 %d\n", n0);
++     else if (cs != score || cI != I || cJ != J) fprintf(stderr, "SWFWD_MISMATCH scalar %d %d %d simd %d %d %d n0 %d\n", score, I, J, cs, cI, cJ, n0);
++     else { nok = __sync_add_and_fetch(&swfwd_ok, 1); if (nok % 1000 == 0) fprintf(stderr, "SWFWD_OK %ld\n", nok); } }
++#endif
++#ifdef SW_FWD_SIMD
++ fwd_done: ;
++#endif
+    if (score <= 0) return 0;
+ 
+   /* to get the start point, go backwards */
+--- /dev/null
++++ fasta36-36.3.8g-swfwd/src/sw_fwd_simd.c
+@@ -0,0 +1,127 @@
++/* sw_fwd_simd.c - exact SSE2 replacement for the scalar forward pass of sw_walign() (wm_align.c, FASTA36 36.3.8g).
++
++   Returns the same (score, I, J) as the scalar loop: score = best local score; (I, J) = the FIRST cell in row-major
++   order (row i = library position, column j = query position) that holds that score, because the scalar loop updates
++   only on h > score while walking i outer, j inner.  H values are the same mathematical quantity (Gotoh local, gap of
++   k residues costs q + r*k, no E<->F transitions) computed with Farrar's striped layout in signed 16-bit lanes.
++
++   Returns -1 if the caller must use the scalar code (score could overflow 16 bits).
++   Built only into this work copy; see sear_realign report. */
++
++#include <stdlib.h>
++#include <string.h>
++#include <emmintrin.h>
++
++int
++sw_fwd_simd(int **pam2p, int n0, const unsigned char *aa1,
++	    int q, int r, int *I_out, int *J_out)
++{
++  int segLen = (n0 + 7) / 8;
++  int i, j, s, k, maxp = 0, score = 0, I = 0, J = 0;
++  const unsigned char *aa1p;
++  __m128i *prof[256];
++  __m128i *pv, *vHLoad, *vHStore, *vE, *tmp, *block;
++  __m128i vGapO, vGapE, vZero, vNeg, vH, vF, vMax;
++  short buf[8];
++  unsigned char seen[256];
++  int qr = q + r;
++
++  /* overflow guard: largest possible local score must fit in int16 with room */
++  if (qr > 30000 || n0 > 30000) return -1;
++
++  memset(seen, 0, sizeof(seen));
++  /* block: 3 row arrays + profiles allocated lazily below */
++  if (posix_memalign((void **)&block, 16, sizeof(__m128i) * (size_t)segLen * 3) != 0) return -1;
++  vHLoad = block; vHStore = block + segLen; vE = block + 2 * segLen;
++
++  vZero = _mm_setzero_si128();
++  vNeg = _mm_set1_epi16(-16000);
++  vGapO = _mm_set1_epi16((short)qr);
++  vGapE = _mm_set1_epi16((short)r);
++  for (s = 0; s < segLen; s++) { vHLoad[s] = vZero; vHStore[s] = vZero; vE[s] = vNeg; }
++
++  i = 0;
++  for (aa1p = aa1; *aa1p; aa1p++, i++) {
++    int c = *aa1p;
++    if (!seen[c]) {
++      if (posix_memalign((void **)&prof[c], 16, sizeof(__m128i) * (size_t)segLen) != 0) {
++	int cc; for (cc = 0; cc < 256; cc++) if (seen[cc]) free(prof[cc]);
++	free(block); return -1;
++      }
++      for (s = 0; s < segLen; s++) {
++	for (k = 0; k < 8; k++) {
++	  j = s + k * segLen;
++	  buf[k] = (short)((j < n0) ? pam2p[j][c] : -16000);
++	  if (j < n0 && pam2p[j][c] > maxp) maxp = pam2p[j][c];
++	  if (j < n0 && pam2p[j][c] < -10000) maxp = 1 << 20;	/* out of the safe range */
++	}
++	prof[c][s] = _mm_loadu_si128((__m128i *)buf);
++      }
++      seen[c] = 1;
++      /* largest possible local score must fit in int16 with room: else the caller uses the scalar code */
++      if ((long)maxp * n0 > 30000) {
++	int cc; for (cc = 0; cc < 256; cc++) if (seen[cc]) free(prof[cc]);
++	free(block); return -1;
++      }
++    }
++    pv = prof[c];
++
++    /* swap: previous row's H is in vHStore */
++    tmp = vHLoad; vHLoad = vHStore; vHStore = tmp;
++
++    vF = vNeg;
++    vMax = vZero;
++    vH = _mm_slli_si128(vHLoad[segLen - 1], 2);	/* diagonal for segment 0; lane 0 gets 0 = H(i-1, -1) */
++    for (s = 0; s < segLen; s++) {
++      vH = _mm_adds_epi16(vH, pv[s]);
++      vH = _mm_max_epi16(vH, vE[s]);
++      vH = _mm_max_epi16(vH, vF);
++      vH = _mm_max_epi16(vH, vZero);
++      vMax = _mm_max_epi16(vMax, vH);
++      vHStore[s] = vH;
++      vH = _mm_subs_epi16(vH, vGapO);
++      vE[s] = _mm_max_epi16(_mm_subs_epi16(vE[s], vGapE), vH);
++      vF = _mm_max_epi16(_mm_subs_epi16(vF, vGapE), vH);
++      vH = vHLoad[s];
++    }
++    /* lazy F */
++    for (k = 0; k < 8; k++) {
++      int done = 0;
++      vF = _mm_slli_si128(vF, 2);
++      vF = _mm_insert_epi16(vF, -16000, 0);
++      for (s = 0; s < segLen; s++) {
++	vH = _mm_max_epi16(vHStore[s], vF);
++	vHStore[s] = vH;
++	vMax = _mm_max_epi16(vMax, vH);
++	vH = _mm_subs_epi16(vH, vGapO);
++	vE[s] = _mm_max_epi16(vE[s], vH);
++	vF = _mm_subs_epi16(vF, vGapE);
++	if (!_mm_movemask_epi8(_mm_cmpgt_epi16(vF, vH))) { done = 1; break; }
++      }
++      if (done) break;
++    }
++
++    /* row max */
++    _mm_storeu_si128((__m128i *)buf, vMax);
++    {
++      int rm = buf[0];
++      for (k = 1; k < 8; k++) if (buf[k] > rm) rm = buf[k];
++      if (rm > score) {
++	int bj = n0;
++	for (s = 0; s < segLen; s++) {
++	  _mm_storeu_si128((__m128i *)buf, vHStore[s]);
++	  for (k = 0; k < 8; k++) {
++	    j = s + k * segLen;
++	    if (j < n0 && buf[k] == rm && j < bj) bj = j;
++	  }
++	}
++	score = rm; I = i; J = bj;
++      }
++    }
++  }
++
++  for (k = 0; k < 256; k++) if (seen[k]) free(prof[k]);
++  free(block);
++  *I_out = I; *J_out = J;
++  return score;
++}
