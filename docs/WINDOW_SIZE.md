@@ -863,4 +863,4 @@ Alignments (2026-12-15): of the 416 joined loci that could be tested, 20 have bo
 genome. The e2-3longA cases (7 joined pairs, 5 joined with one partial copy, 12 pairs kept apart) are in
 https://github.com/Toki-bio/Tal/blob/main/eri/alignments/eeu_NC080169_e2-3longA_side_by_side.aln.fa . In all 7 joined pairs the second copy
 starts directly after the A-rich tail of the first, with no other sequence between, and the cut point varies: separate insertions.
-Whether `sear` should split such loci is the owner's decision; it would change results.
+`sear` was left unchanged (2026-12-15): the effect is 0.2 % of loci, and SINEderella joins such a pair anyway when it merges all queries.
