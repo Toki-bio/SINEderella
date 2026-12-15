@@ -783,3 +783,20 @@ therioserver `/home/toki/tmp/fs_cmp/`, chromosome NC_080169.1, 8 queries, 16 thr
 `work/fastsear.sh`, `work/scan.c`) given exactly sear's cuts: sear 368 s (76,006 loci), fastsear 132 s (76,011 loci);
 75,999 of sear's loci found by fastsear, 76,008 of fastsear's found by sear (80 % coverage rule); per query the counts
 differ by 0 to 5. Server load 18-34 during the runs; one run each.
+
+## A standing recall test for sear (2026-12-15)
+
+`tests/test_sear_recall.sh` (about 5 s): a synthetic 3-Mb genome (python random, seed 11) with 516 copies of a random
+260-bp element planted at known places: 40 full-length copies at each of 0-35 % substitutions, 20 pairs 300 bp apart,
+copies cut to 90 % and 70 % of the query, 60 "weak" copies (20 % substitutions plus 3-12 % single-base insertions and
+deletions) and 40 strong + weak pairs 50 bp apart. sear's table (copies found per class, false loci, all loci) must equal
+`tests/data/sear_recall_expected.tsv`; any change, up or down, fails, because a change in what sear finds needs the owner's
+decision. Current table: all copies found up to 30 %, 33 of 40 at 35 % (identity rule 65), 20 of 20 cut to 90 %, 3 of 20
+cut to 70 % (length rule 0.8), all weak copies and pairs, 0 false loci. Checks (therioserver, 2026-12-15): two runs give
+identical BED files; the patched and the conda ssearch36 give identical BED files; identity rule 70 instead of 65 makes
+the test fail (35 %: 8 of 40, 30 %: 32 of 40).
+Limit: every planted copy that passes the identity and length rules scores 137 bits or more, far above the cut (about 50
+bits), so the test does not reach the cut region. sear before the `-E "1e-6 1e-6"` change (bae670e^) gives the same
+table, because that change matters only for second copies scoring between the cut and E = 1e-7; for a full-length copy of a
+260-bp query that passes sear's identity rule I could not make one score that low. That region still needs its own test,
+e.g. with short queries.
