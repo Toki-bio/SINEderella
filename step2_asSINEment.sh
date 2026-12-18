@@ -66,6 +66,7 @@ unit_table(){   # BANK.fa OUT.tsv: composite_units.py --bank, or an empty table 
 # already demanded, so both branches are now equally strict. 2 -> 1e-7 is ln(2e7) = 16.8 beta, inside the empty range.
 STEP2_EXPECT="${STEP2_EXPECT:-1e-7}"
 TIE_MARGIN="${TIE_MARGIN:-0.02}"
+TWO_ELEM_OVERLAP="${TWO_ELEM_OVERLAP:-0.5}"; TWO_ELEM_MIN_SCORE="${TWO_ELEM_MIN_SCORE:-0.3}"   # two_elements tag, see run_votes
 run_votes(){   # $TMPDIR/splits/*.fasta -> $TMPDIR/votes.tsv (and raw_1.m8, unit_rule_swaps.tsv)
   local part first ns nlib
   first="$(printf '%s\n' "$TMPDIR"/splits/*.fasta | head -n 1)"
@@ -117,6 +118,33 @@ run_votes(){   # $TMPDIR/splits/*.fasta -> $TMPDIR/votes.tsv (and raw_1.m8, unit
       printf "%s\t%s\t%s\t%.4f\t%s\n", $1, $2, $4, ($3 - $5) / $3, k }' "$fam" "$TMPDIR/best_1.tsv" > "$TMPDIR/ties.tsv"
   cp "$TMPDIR/ties.tsv" "$OUTDIR/ties.tsv"
   log "Close seconds (within $TIE_MARGIN of the best score): $(awk -F'\t' '$5 == "tie"' "$TMPDIR/ties.tsv" | wc -l) in one family, $(awk -F'\t' '$5 == "tie_family"' "$TMPDIR/ties.tsv" | wc -l) across families (ties.tsv)"
+  # two_elements (2026-12-18; owner, after the voting re-test of 2026-12-18, Tal/voting_retest_2026-12-18/NOTES.md): the best
+  # and the runner-up consensus align to DIFFERENT stretches of the copy (their best HSPs overlap on less than
+  # TWO_ELEM_OVERLAP = 0.5 of the shorter), i.e. the copy holds two elements (a nested insertion, a dimer, a composite) and
+  # one subfamily label cannot be right for all of it. Report only: no label, status or verdict changes; the tags go to the
+  # RunnerInfo column like the tie tags. TWO_ELEM_MIN_SCORE (0.3, my choice, not tested): the runner-up must score at least
+  # this share of the best, so that a short chance hit of a distant consensus does not count as a second element.
+  # two_elements.tsv: copy, best, second, best span on the copy, second span on the copy, overlap share of the shorter
+  awk -F'\t' -v OFS='\t' -v MO="$TWO_ELEM_OVERLAP" -v MS="$TWO_ELEM_MIN_SCORE" '
+    FILENAME == ARGV[1] { if ($4 != "NA" && $3 > 0 && $5 >= MS * $3) { b[$1] = $2; r[$1] = $4 }; next }
+    ($2 in b) && ($1 == b[$2] || $1 == r[$2]) {
+      k = $2 SUBSEP $1; sc = $12 + 0
+      if (!(k in bs) || sc > bs[k]) { bs[k] = sc; lo[k] = ($9 < $10 ? $9 : $10); hi[k] = ($9 < $10 ? $10 : $9) } }
+    END { for (c in b) { kb = c SUBSEP b[c]; kr = c SUBSEP r[c]
+        if (!(kb in bs) || !(kr in bs)) continue
+        l1 = lo[kb]; h1 = hi[kb]; l2 = lo[kr]; h2 = hi[kr]
+        ov = (h1 < h2 ? h1 : h2) - (l1 > l2 ? l1 : l2) + 1; if (ov < 0) ov = 0
+        sh = ((h1 - l1) < (h2 - l2) ? (h1 - l1) : (h2 - l2)) + 1
+        f = ov / sh
+        if (f < MO) printf "%s\t%s\t%s\t%d-%d\t%d-%d\t%.3f\n", c, b[c], r[c], l1, h1, l2, h2, f } }' \
+    "$TMPDIR/best_1.tsv" "$TMPDIR/raw_1.m8" | LC_ALL=C sort -k1,1 > "$TMPDIR/two_elements.tsv"
+  cp "$TMPDIR/two_elements.tsv" "$OUTDIR/two_elements.tsv"
+  log "Copies with two elements (best and second consensus on different stretches, overlap < $TWO_ELEM_OVERLAP): $(wc -l < "$TMPDIR/two_elements.tsv") (two_elements.tsv)"
+}
+add_two_elements_tag(){   # RunnerInfo (column 7) gets ;two_elements=1;two_elements_overlap=F (the table keeps its 7 columns, as for the ties)
+  awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { t[$1] = "two_elements=1;two_elements_overlap=" $6; next }
+    FNR > 1 && ($1 in t) { $7 = ($7 == "NA" || $7 == "" ? t[$1] : $7 ";" t[$1]) } { print }' "$TMPDIR/two_elements.tsv" "$OUTDIR/assignment_full.tsv" \
+    > "$OUTDIR/assignment_full.tsv.tmp" && mv "$OUTDIR/assignment_full.tsv.tmp" "$OUTDIR/assignment_full.tsv"
 }
 add_tie_column(){   # RunnerInfo (column 7) of assignment_full.tsv gets ;tie_with=SECOND;tie_margin=M;tie_kind=tie|tie_family
   # the table keeps its 7 columns: its readers unpack 7 fields (a Tie column of its own stopped tools/rollup_families.py)
@@ -605,6 +633,8 @@ run_assignment(){
   } > "$OUTDIR/assignment_full.tsv"
   [[ -f "$TMPDIR/ties.tsv" ]] || : > "$TMPDIR/ties.tsv"
   add_tie_column
+  [[ -f "$TMPDIR/two_elements.tsv" ]] || : > "$TMPDIR/two_elements.tsv"
+  add_two_elements_tag
 
   # Summary report
   {
@@ -968,6 +998,8 @@ run_incremental_assignment(){
   } > "$OUTDIR/assignment_full.tsv"
   [[ -f "$TMPDIR/ties.tsv" ]] || : > "$TMPDIR/ties.tsv"
   add_tie_column
+  [[ -f "$TMPDIR/two_elements.tsv" ]] || : > "$TMPDIR/two_elements.tsv"
+  add_two_elements_tag
 
   # Summary report
   {
