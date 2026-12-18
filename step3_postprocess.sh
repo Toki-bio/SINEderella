@@ -192,6 +192,32 @@ else
 fi
 
 ###############################################################################
+# 0c) coverage.tsv (2026-12-18, owner; idea from TEsorter's per-hit coverage): how much of its consensus each copy covers.
+#     Read-only report: no verdict, status or other file uses it. Source: the span of the best HSP on the consensus that
+#     step 2 keeps in vote_summary.tsv.gz (columns 7-8 best consensus, 9-10 runner-up; m8 columns 7-8, the query is the
+#     consensus) and the consensus lengths of consensuses.clean.fa. A copy with no span (NA): not in vote_summary.tsv.gz,
+#     which after an incremental step 2 (--add) holds only the re-evaluated copies.
+#     Columns: copy, consensus, span_start, span_end, consensus_length, coverage, runner_up, runner_up_coverage
+###############################################################################
+COVERAGE="$OUT/coverage.tsv"
+VOTES_GZ="$(dirname "$ASSIGN")/vote_summary.tsv.gz"
+if [[ -s "$VOTES_GZ" ]]; then
+  log "Writing $COVERAGE (consensus coverage per copy)"
+  gzip -dc "$VOTES_GZ" | awk -F'\t' 'BEGIN{OFS="\t"}
+    FILENAME==ARGV[1]{ if($0 ~ /^>/){ n=substr($1,2) } else { len[n]+=length($0) } ; next }
+    function cov(c,s,e,   a,b){ if(!(c in len) || len[c]==0 || ((s+0)==0 && (e+0)==0)) return "NA"
+                                a=(s<e?s:e); b=(s<e?e:s); return sprintf("%.3f", (b-a+1)/len[c]) }
+    !($1 in seen){ seen[$1]=1
+      rc=$6; rcov=(rc=="NA" ? "NA" : cov(rc,$9,$10))
+      lc=(($2 in len) ? len[$2] : "NA")
+      print $1, $2, $7, $8, lc, cov($2,$7,$8), rc, rcov }' "$CONS" - | LC_ALL=C sort -k1,1 > "$COVERAGE.tmp" \
+    && mv -f "$COVERAGE.tmp" "$COVERAGE"
+  log "  coverage computed for $(wc -l < "$COVERAGE") copies"
+else
+  log "No vote_summary.tsv.gz next to $ASSIGN: coverage.tsv not written"
+fi
+
+###############################################################################
 # 1) Build base ALL table from EXTRACTED fasta headers + ASSIGN
 #    Output cols (12):
 #      1 chr
