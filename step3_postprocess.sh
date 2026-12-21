@@ -195,8 +195,9 @@ fi
 # 0c) coverage.tsv (2026-12-18, owner; idea from TEsorter's per-hit coverage): how much of its consensus each copy covers.
 #     Read-only report: no verdict, status or other file uses it. Source: the span of the best HSP on the consensus that
 #     step 2 keeps in vote_summary.tsv.gz (columns 7-8 best consensus, 9-10 runner-up; m8 columns 7-8, the query is the
-#     consensus) and the consensus lengths of consensuses.clean.fa. A copy with no span (NA): not in vote_summary.tsv.gz,
-#     which after an incremental step 2 (--add) holds only the re-evaluated copies.
+#     consensus) and the consensus lengths of consensuses.clean.fa. A copy not in vote_summary.tsv.gz gets no row: the copies
+#     whose hits all fell below their consensus cut (rejected_low_bitscore), and after an incremental step 2 (--add) every
+#     copy that was not re-evaluated. NA: a span of 0-0, or a consensus not in consensuses.clean.fa.
 #     Columns: copy, consensus, span_start, span_end, consensus_length, coverage, runner_up, runner_up_coverage
 ###############################################################################
 COVERAGE="$OUT/coverage.tsv"
