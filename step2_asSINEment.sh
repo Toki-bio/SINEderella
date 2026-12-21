@@ -70,7 +70,9 @@ TWO_ELEM_OVERLAP="${TWO_ELEM_OVERLAP:-0.5}"; TWO_ELEM_MIN_SCORE="${TWO_ELEM_MIN_
 run_votes(){   # $TMPDIR/splits/*.fasta -> $TMPDIR/votes.tsv (and raw_1.m8, unit_rule_swaps.tsv)
   local part first ns nlib
   first="$(printf '%s\n' "$TMPDIR"/splits/*.fasta | head -n 1)"
-  ns="$(python3 "$STEP2_TOOLS/shuffle_cut.py" shuffle "$first" "$TMPDIR/shuffled.fa" --max "${SHUFFLE_N:-2000}")" || die "tools/shuffle_cut.py shuffle failed"
+  # 10,000 shuffled copies (was 2,000): with 2,000 the cut moved by a median SD of 4.9 bits with the choice of copies,
+  # with 10,000 and --fit ls by 1.9 bits (Bavayia, 82 consensuses; owner 2026-12-21). SHUFFLE_N=2000 restores the old size.
+  ns="$(python3 "$STEP2_TOOLS/shuffle_cut.py" shuffle "$first" "$TMPDIR/shuffled.fa" --max "${SHUFFLE_N:-10000}")" || die "tools/shuffle_cut.py shuffle failed"
   nlib="$(awk '/^>/{n++} END{print n+0}' "$first")"
   # bare file names inside $TMPDIR: ssearch36 cannot open a path longer than ~120 characters (FASTA36 file-name limit),
   # it truncates the name and reports "cannot open library ..." (2026-11-23; the pattern of tools/continuation_check.py

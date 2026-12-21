@@ -139,7 +139,8 @@ intervals instead of 18, and 304 loci that were stable in the old runs disappear
 
 `tools/shuffle_cut.py` does outside ssearch36 what `-z 11` did inside it, the same way in every run:
 
-1. **Shuffled library, once.** Up to 2,000 sequences (`SHUFFLE_N`) of the first part of the library, each with its
+1. **Shuffled library, once.** Up to 10,000 sequences (`SHUFFLE_N`; 2,000 before 2026-12-13 in `sear` and before
+   2026-12-21 in step 2) of the first part of the library, each with its
    residues shuffled. The generator is written out in the script (a 64-bit linear congruential generator and
    Fisher-Yates), so the bytes do not depend on the python version; seed 1. In `sear` the library is the first of the 20
    window parts (the parts are dealt round-robin, so it is a sample of the whole genome) and the file is kept with the

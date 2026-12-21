@@ -175,3 +175,14 @@ noise level: the median copy-against-copy excess above describes the mixture, no
 7 copies left are grey because step 7 cannot test their flanks. Scores inside these subfamilies are continuous (r4_32seqs
 keeps a copy at 102.5 bits with a cut of 101.5), so the empty range holds between subfamilies, not within them.
 The subfamily written on a below-cut copy is only its best hit (221 not_SINE copies changed label); it is not an assignment.
+
+## Fit and sample size (2026-12-21)
+
+Since 2026-12-21 step 2 fits the cut with `--fit ls` (least squares through the top 20 % of shuffled scores, as `sear`
+since 2026-12-13) from 10,000 shuffled copies (`SHUFFLE_N`, was 2,000). With the two-quantile fit from 2,000 copies the
+cut of one consensus moved by a median SD of 4.9 bits with the choice of shuffled copies; with `--fit ls` from 10,000 by
+1.9 bits (*Bavayia*, 82 consensuses, 5 copy sets). On the same copies and bank the robust and fast runs then differed in
+their cuts by 2.2 bits on average instead of 6.4. Large families kept their firm counts within 50 copies; subfamilies
+whose copies score near the shuffle level changed most (robust sq1boa_g9 6,420 -> 2,475 firm copies, oph1 2,062 -> 527).
+`STEP2_FIT=quantile SHUFFLE_N=2000` restores the old cut. Records: `C:\work\sq2\SQ2_PROJECT_SUMMARY.md` (owner's PC) and
+`monsoon:/scratch/sk4386/famctl_bavayia_20261218/step2_alone_20261221/`.
