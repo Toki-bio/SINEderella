@@ -77,7 +77,9 @@ run_votes(){   # $TMPDIR/splits/*.fasta -> $TMPDIR/votes.tsv (and raw_1.m8, unit
   # and the satellite tools). A run started from a deep working directory failed here on every call.
   ( cd "$TMPDIR" && ssearch36 -g -3 -T "$THREADS" -Q -n -z 3 -b "=$ns" -d 0 -w 95 -W 70 -m 8 consensus_clean.fa shuffled.fa ) \
     > "$TMPDIR/shuffled.m8" 2>>"$OUTDIR/ssearch.log" || die "ssearch36 failed on the shuffled copies; see $OUTDIR/ssearch.log"
-  python3 "$STEP2_TOOLS/shuffle_cut.py" cut "$TMPDIR/shuffled.m8" "$ns" "$nlib" --expect "$STEP2_EXPECT" > "$TMPDIR/consensus_cuts.tsv" || die "tools/shuffle_cut.py cut failed"
+  # --fit ls (least squares through the top 20 %), as sear since 2026-12-13: the two-quantile fit made the cut jump by
+  # whole score steps x 26 (Bavayia sq1boa_g9: 99.7 bits in one run, 108.0 in another; owner 2026-12-21)
+  python3 "$STEP2_TOOLS/shuffle_cut.py" cut "$TMPDIR/shuffled.m8" "$ns" "$nlib" --expect "$STEP2_EXPECT" --fit "${STEP2_FIT:-ls}" > "$TMPDIR/consensus_cuts.tsv" || die "tools/shuffle_cut.py cut failed"
   cp "$TMPDIR/consensus_cuts.tsv" "$OUTDIR/consensus_cuts.tsv"
   log "Per-consensus cuts from $ns shuffled copies (consensus_cuts.tsv): $(wc -l < "$TMPDIR/consensus_cuts.tsv") consensuses"
   : > "$TMPDIR/raw_1.unsorted.m8"
