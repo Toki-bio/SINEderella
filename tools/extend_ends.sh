@@ -5,8 +5,9 @@
 #                  [--min-frac 0.02] [--share 0.2] [--min-shared 10] [--bridge 2] [--flag-frac 0.2] [--threads N]
 #
 # Bash/awk rewrite (2026-11-26) of tools/extend_ends.py, same outputs (docs/END_EXTENSION.md). --threads defaults to $THREADS,
-# else nproc. Needs bedtools, sort, split, xargs and an awk (mawk when present, else awk; EXTEND_AWK overrides; gawk and
-# mawk give the same result).
+# else nproc. Needs bedtools, sort, split, xargs and an awk: EXTEND_AWK, else $SD_AWK, else mawk if its version is >= 1.3.4,
+# else gawk (pipeline rule 2026-11-27; KIT mawk 1.3.3 does not know [:space:] and counted 0 loci, 2026-12-21). gawk and
+# mawk give the same result.
 #
 # Why. A locus is the union of the hits of all bank consensuses, so it ends where the longest matching consensus stops. When
 # the genome's element is longer than every bank consensus that hit it, the copy is cut there (hla shorties, 2026-10-29).
@@ -63,7 +64,14 @@ for x in "$WIN" "$K" "$STEP" "$MIN_N" "$MIN_SHARED" "$BRIDGE" "$THR"; do
     [[ "$x" =~ ^[0-9]+$ ]] || { echo "extend_ends.sh: not a whole number: $x" >&2; exit 2; }
 done
 [[ "$THR" -ge 1 ]] || THR=1
-AWK="${EXTEND_AWK:-$(command -v mawk || command -v awk)}"
+# the awk (pipeline rule 2026-11-27): EXTEND_AWK, else $SD_AWK, else mawk if its version is >= 1.3.4, else gawk. mawk 1.3.3
+# (KIT) does not know [:space:]: the locus count below was 0 and step 1 stopped with "end extension changed the number of loci".
+AWK="${EXTEND_AWK:-${SD_AWK:-}}"
+if [[ -z $AWK ]]; then
+    m=$(command -v mawk || true); v=""; [[ -n $m ]] && v=$("$m" -W version 2>&1 | head -n 1)
+    if [[ $v =~ mawk\ ([0-9]+)\.([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] >= 1003004 )); then AWK=$m
+    else AWK=$(command -v gawk) || { echo "extend_ends.sh: needs mawk >= 1.3.4 or gawk" >&2; exit 1; }; fi
+fi
 [[ -f "$GENOME.fai" ]] || { echo "extend_ends.sh: no index $GENOME.fai" >&2; exit 1; }
 mkdir -p "$OUT_DIR"
 

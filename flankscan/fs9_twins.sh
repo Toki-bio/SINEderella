@@ -43,7 +43,7 @@
 #      KCOUNT=<file "20-mer TAB count" of the genome, canonical, e.g. jellyfish dump -c>; counted here up to 300 Mb
 #      FS9_THREADS (default BODYCHECK_THREADS, else 1): workers of fs9_seeds.py and of the confirmation step. The unmasked pass runs
 #      beside the masked passes, pass 1 beside pass 2 (2026-11-26), each branch with half of the workers; a failure in either
-#      branch stops the script. FS9_CONF_AWK: the awk of the confirmation (default mawk if on PATH, else gawk; the same rows)
+#      branch stops the script. FS9_CONF_AWK: the awk of the confirmation (default $SD_AWK, else mawk >= 1.3.4, else gawk; the same rows)
 #      FS9_AWK=1: the repeat filter and steps 2-3 in awk, the reference implementation (it writes keys/hits files of tens of GB
 #      on families of 10^5 copies); default fs9_repmask.py and fs9_seeds.py: the same rows, nothing large on disk
 set -euo pipefail
@@ -52,9 +52,15 @@ W=${W:-100}; IW=${IW:-80}; MINFL=${MINFL:-50}; MINLEN=${MINLEN:-50}; START=${STA
 CAP=${CAP:-20}; GCAP=${GCAP:-20}; ID1=${ID1:-85}; ID2=${ID2:-70}; ARRKB=${ARRKB:-2000}; MK1=${MK1:-6}; MK2=${MK2:-3}
 SOFTMASK=${SOFTMASK:-0}; IDMASK=${IDMASK:-95}
 FS9_AWK=${FS9_AWK:-0}; FS9_THREADS=${FS9_THREADS:-${BODYCHECK_THREADS:-1}}
-# awk of the confirmation step (step 4): mawk when on PATH, else gawk; FS9_CONF_AWK overrides. The same rows (Ata e2-3, 6,055,205
+# awk of the confirmation step (step 4): FS9_CONF_AWK, else $SD_AWK, else mawk if its version is >= 1.3.4 (pipeline rule
+# 2026-11-27; 1.3.3 on KIT), else gawk. The same rows (Ata e2-3, 6,055,205
 # confirmed pairs of 22.8 M candidates, byte-identical); mawk 2.3x faster than gawk there and 0.42 instead of 0.75 GB per worker
-CONF_AWK=${FS9_CONF_AWK:-$(command -v mawk || command -v gawk)}
+CONF_AWK=${FS9_CONF_AWK:-${SD_AWK:-}}
+if [[ -z $CONF_AWK ]]; then
+    m=$(command -v mawk || true); v=""; [[ -n $m ]] && v=$("$m" -W version 2>&1 | head -n 1)
+    if [[ $v =~ mawk\ ([0-9]+)\.([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] >= 1003004 )); then CONF_AWK=$m
+    else CONF_AWK=$(command -v gawk) || { echo "fs9_twins.sh: needs mawk >= 1.3.4 or gawk" >&2; exit 1; }; fi
+fi
 HERE9="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 case $SOFTMASK in both|0|1) ;; *) echo "fs9: SOFTMASK must be both, 0 or 1" >&2; exit 1 ;; esac
 mkdir -p "$OUT"; G=$(readlink -f "$G"); B=$(readlink -f "$B"); cd "$OUT"
